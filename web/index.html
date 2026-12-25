@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lienhold: pledge fund shares without moving them</title>
+<meta name="description" content="A pledge registry for regulated tokens on Stellar. Shares stay in the holder's wallet; only the pledged part is locked.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1 1h9l5 7-5 7H1z' fill='%23f5b700'/%3E%3Ccircle cx='10' cy='8' r='1.6' fill='%2317203a'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700;800&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#demo" data-t="skip"></a>
+<header class="top">
+  <span class="brand"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 1h9l5 7-5 7H1z"/><circle cx="10" cy="8" r="1.6"/></svg>Lienhold</span>
+  <span class="net" data-t="net"></span>
+  <button class="link" id="lang" type="button"></button>
+</header>
+<main>
+  <section class="intro">
+    <h1 data-t="h1"></h1>
+    <p data-t="lead"></p>
+  </section>
+  <section id="demo" class="demo" aria-label="Demo">
+    <div class="wallets">
+      <div class="wallet">
+        <div class="wallet-head"><h2 data-t="borrowerWallet"></h2><span id="addrB"></span></div>
+        <div id="grid" class="grid" role="img"></div>
+        <dl id="legend" class="legend"></dl>
+      </div>
+      <div class="wallet small">
+        <div class="wallet-head"><h2 data-t="lenderWallet"></h2><span id="addrL"></span></div>
+        <div id="gridL" class="grid" role="img"></div>
+        <p id="lenderText"></p>
+      </div>
+      <div class="records">
+        <h2 data-t="records"></h2>
+        <table>
+          <thead><tr><th data-t="recWhere"></th><th data-t="recAmount"></th><th data-t="recWho"></th></tr></thead>
+          <tbody id="records"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="side">
+      <div id="panel" class="panel"></div>
+      <div class="log-box">
+        <h2 data-t="log"></h2>
+        <ol id="log" aria-live="polite"></ol>
+      </div>
+    </div>
+  </section>
+  <section class="notes">
+    <div><h2 data-t="howT"></h2><ol id="how"></ol></div>
+    <div><h2 data-t="limitsT"></h2><ul id="limits"></ul></div>
+    <div><h2 data-t="contractsT"></h2><ul id="contracts" class="plain"></ul></div>
+  </section>
+</main>
+<noscript>This demo needs JavaScript.</noscript>
+<script src="vendor/stellar-sdk.min.js"></script>
+<script src="config.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

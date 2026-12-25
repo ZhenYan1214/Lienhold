@@ -1,0 +1,28 @@
+[package]
+name = "loan"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[dependencies]
+interfaces = { path = "../interfaces" }
+soroban-sdk = { workspace = true }
+stellar-access = { workspace = true }
+stellar-macros = { workspace = true }
+stellar-tokens = { workspace = true }
+stellar-contract-utils = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+pledge-registry = { path = "../pledge-registry" }
+enforcer = { path = "../enforcer" }
+demo-token = { path = "../demo-token" }
+demo-compliance = { path = "../demo-compliance" }
+demo-identity = { path = "../demo-identity" }
+demo-oracle = { path = "../demo-oracle" }
+demo-playground = { path = "../demo-playground" }

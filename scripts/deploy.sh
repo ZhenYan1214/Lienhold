@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Builds and deploys everything to Stellar testnet with throwaway keys kept in the
+# Stellar CLI keystore (never in this repo). Writes deployments/testnet.env.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export STELLAR_NETWORK=testnet
+W=${WASM_DIR:-$PWD/target/wasm-out}
+if [ -z "${WASM_DIR:-}" ]; then stellar contract build --out-dir "$W"; fi
+for k in issuer lender borrower other; do
+  stellar keys address "pledge-$k" >/dev/null 2>&1 || stellar keys generate "pledge-$k" --fund &
+done; wait
+addr() { stellar keys address "pledge-$1"; }
+I=$(addr issuer); T=$(mktemp -d)
+dep() { # out-file payer wasm constructor-args...
+  local o=$1 p=$2 w=$3; shift 3
+  stellar contract deploy --source "pledge-$p" --wasm "$W/$w.wasm" -- "$@" >"$T/$o" 2>"$T/$o.log" || { tail -5 "$T/$o.log" >&2; exit 1; }
+}
+par() { local r=0; for j in $(jobs -p); do wait "$j" || r=1; done; return $r; }
+dep IDENT issuer demo_identity --admin "$I" &
+dep COMP lender demo_compliance --admin "$I" --manager "$I" &
+dep REG borrower pledge_registry --admin "$I" &
+dep NAV other demo_oracle --admin "$I" --decimals 14 &
+par
+IDENT=$(cat "$T/IDENT") COMP=$(cat "$T/COMP") REG=$(cat "$T/REG") NAV=$(cat "$T/NAV")
+dep TOKEN issuer demo_token --name "Demo Fund" --symbol DFUND --admin "$I" --manager "$I" --compliance "$COMP" --identity_verifier "$IDENT" &
+dep ENF lender enforcer --registry "$REG" &
+par
+TOKEN=$(cat "$T/TOKEN") ENF=$(cat "$T/ENF")
+CASH=$(stellar contract id asset --asset native)
+# Reflector's public testnet feed prices the cash side (testnet XLM). The demo fund
+# has no market, so its price comes from the demo oracle.
+REFLECTOR=CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63
+dep PLAY other demo_playground --token "$TOKEN" --identity "$IDENT" &
+dep LOAN lender loan --registry "$REG" --enforcer "$ENF" \
+  --config '{"max_ltv_bps":9000,"penalty_bps":100,"price_grace":259200}' \
+  --feeds "[{\"token\":\"$TOKEN\",\"oracle\":\"$NAV\",\"asset\":{\"Stellar\":\"$TOKEN\"},\"max_age\":345600},{\"token\":\"$CASH\",\"oracle\":\"$REFLECTOR\",\"asset\":{\"Other\":\"XLM\"},\"max_age\":1800}]" &
+par
+LOAN=$(cat "$T/LOAN") PLAY=$(cat "$T/PLAY")
+cat > deployments/testnet.env <<X
+IDENT=$IDENT
+COMP=$COMP
+REG=$REG
+TOKEN=$TOKEN
+ENF=$ENF
+LOAN=$LOAN
+NAV=$NAV
+PLAY=$PLAY
+REFLECTOR=$REFLECTOR
+CASH=$CASH
+ISSUER=$I
+LENDER=$(addr lender)
+BORROWER=$(addr borrower)
+OTHER=$(addr other)
+X
+{ echo "// Written by scripts/deploy.sh. Public testnet addresses only."
+  echo "window.LIENHOLD = {"
+  sed -E 's/^([A-Z]+)=(.*)$/  \1: "\2",/' deployments/testnet.env
+  echo "};"; } > web/config.js
+cat deployments/testnet.env
