@@ -1,22 +1,23 @@
-== 0. Start with exactly 100 shares
-== 1. Borrow: 60 of 100 shares pledged, none leave the wallet
-PASS  lender offers loan A  tx=711cabaaa9c06f2b61cd2172442fa3583d47cde11d9e2da2368cc0286db7bbf3
-PASS  borrower accepts loan A  tx=6e8ae208015796529c87fe4737a6ec24330453c01aee8a89526709d0ab073f4d
-PASS  borrower still holds all shares = "1000000000"
-PASS  moving 41 shares (only 40 are free)  refused with error #7
-PASS  moving 5 free shares  tx=53172079e3cf747d300f2fe90ad0abf3ee1ac35178d432e4f69f97581df327ff
+== 0. Start with exactly 1,000,000 shares
+PASS  issuer tops up  tx=2c3fea1c0409b21051f18042a5900d656ee680d7c317a13a6a5462d1ad4e5892
+== 1. Borrow: 600,000 of 1,000,000 shares pledged, none leave the wallet
+PASS  lender offers loan A  tx=29145d40690b158e0a6d09ecd3329dc70d7b024e9cce65ac6cb83ea945edf926
+PASS  borrower accepts loan A  tx=c380e47c3ab71c03d464cad09dfa47fa512748666947fe4fbc69baa1748e7925
+PASS  borrower still holds all shares = "10000000000000"
+PASS  moving 410,000 shares (only 400,000 are free)  refused with error #7
+PASS  moving 50,000 free shares  tx=e3d094907b9ad20a217d087f3c33b2ebdee475ff5ec1980db2713a46c4383b10
 PASS  lender claiming before the due date  refused with error #3
 == 2. Repay: everything unlocks
-PASS  repay loan A  tx=adb701f242fcbe70c23e4daef96215d09e7b1f15e65b37b0b40ca9d2c01b174b
+PASS  repay loan A  tx=6855ebe1139246598de2cc5b0544248b01c3305f41a1593807b4e16ac5de6dff
 PASS  pledged amount = "0"
-PASS  moving 50 shares, more than was free during the loan  tx=5407a135ba096883341e01d3cbdd64880d26b40cb2817b76b55ba98ebd5ff46a
+PASS  moving 380,000 shares, more than was free during the loan  tx=997e9b66130772b9ead8c2a7455e4510d0bf424bb1abced646bf1471c7226b42
 == 3. Default: lender gets shares worth the debt, the rest unlocks
-PASS  lender offers loan B  tx=63a536e6f6fb06a14ffbdcc432e79c2a5af8be1dc74f39240e62f78440a47488
-PASS  borrower accepts loan B  tx=c0d6e83a237a4e1b13d1f7d0673f0f0abf46d34259a3ae75dc58b8df187c5bf8
-PASS  lender claims after the due date  tx=535ad6afcc8a1677012a09cd76ceee711257d0075349ab0ef94279ecb90afd5b
-PASS  lender received exactly that = "62355058"
-PASS  borrower keeps every other share = "387644942"
-shares paid 6.2355 of 30 pledged, expected 6.2355 at XLM $0.12105
+PASS  lender offers loan B  tx=d011c2375e43b7d16998135d6ad89d462290470b00a78f3702a344f0f97bb7a4
+PASS  borrower accepts loan B  tx=106dd0d2745c6364f67ceb686732fb09f81b5346c3a1f5c976530857d9dfd5a7
+PASS  lender claims after the due date  tx=7f028ae64d00a4af43e9e9c4eaf04d676f2c9a1ec3870ed5daa09c6e79389d19
+PASS  lender received exactly that = "10101964729736"
+PASS  borrower keeps every other share = "648980615530"
+shares paid 505,101.94 of 570,000 pledged, expected 505,101.94 at USDC $0.99970
 PASS  payout matches an independent calculation (within 2%, the price can tick)
 PASS  pledged amount = "0"
 ALL PASSED

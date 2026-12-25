@@ -1,0 +1,22 @@
+== Token made by OpenZeppelin's RWA Wizard: CAVKEITZRTFJXVBHTEOEMUOOY5EK2NNZSD52MMXGXM2A3K4G4OJZ7YB4
+== Install
+Token       CAVKEITZRTFJXVBHTEOEMUOOY5EK2NNZSD52MMXGXM2A3K4G4OJZ7YB4
+Compliance  CAUKBQUZL7RVUPIAP5ITUOCWMVY2O55DKYQ64LQ5LCGXORORGNDDAN6J
+Registry    CDLDYTUGGZGNLKVGY7SPSUSZZR4JMSWGCXENB75EQ5GQWNQ6ECPPTU22
+Enforcer    CAKW6JDPKTUSH6PHQZVCQYZBKO5XP3C2BIDBAYYMZFU55ZLUM7XQDDOX
+Protected   true
+   PASS module is active (true)
+== Borrower pledges 600,000
+https://stellar.expert/explorer/testnet/tx/784c67d419a5ec09ce4f1c621b68c23e68293cfda99d0e7010668efa7ebba625
+   PASS shares did not leave the wallet (1000000)
+== Moving one more than is free is refused
+   PASS refused by the registry, error 7 TokensPledged (yes)
+== Free shares still move
+https://stellar.expert/explorer/testnet/tx/348d80cd4cd3452071b296f877d3a22594b78e8e02f480bfab26410652452f7a
+   PASS balance after sending 50,000 (950000)
+== After the due date the lender collects
+https://stellar.expert/explorer/testnet/tx/6b6ea43978aed6a1a8714fb5fd8b0842422386048b1d0254a8c60cb5f67bcec7
+   PASS lender received (600000)
+   PASS borrower keeps the rest (350000)
+   PASS admin of the token is still the issuer (GD4RSALPO5L5BA3A3IM2REUODDS5AYV7BYZJEA3WPHI432F4B2Q5YVH4)
+ALL PASSED

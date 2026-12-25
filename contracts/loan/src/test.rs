@@ -8,9 +8,12 @@ use interfaces::Asset;
 use pledge_registry::{PledgeError, PledgeRegistry, PledgeRegistryClient};
 use soroban_sdk::{
     symbol_short,
-    testutils::{Address as _, EnvTestConfig, IssuerFlags, Ledger as _},
+    testutils::{
+        Address as _, AuthorizedFunction, EnvTestConfig, IssuerFlags, Ledger as _, MockAuth,
+        MockAuthInvoke,
+    },
     token::{StellarAssetClient, TokenClient},
-    vec, Address, Env, Error, InvokeError, String,
+    vec, Address, BytesN, Env, Error, IntoVal, InvokeError, String, Symbol, TryFromVal,
 };
 use stellar_tokens::rwa::compliance::ComplianceHook;
 
@@ -117,7 +120,7 @@ impl T {
             due: DUE,
         }
     }
-    fn open(&self, collateral: i128) -> u64 {
+    fn open(&self, collateral: i128) -> BytesN<32> {
         let id = self.loan.offer(&self.terms(collateral));
         self.loan.accept(&id);
         id
@@ -134,8 +137,8 @@ impl T {
     fn free(&self) -> i128 {
         self.fund.balance(&self.borrower) - self.reg.pledged(&self.fund.address, &self.borrower)
     }
-    fn pledge(&self, to: &Address, amount: i128) -> u64 {
-        self.reg.pledge(&self.borrower, &self.fund.address, to, &amount, &DUE)
+    fn pledge(&self, to: &Address, amount: i128) -> BytesN<32> {
+        self.reg.pledge(&self.borrower, &self.fund.address, to, to, &amount, &DUE)
     }
     fn send(&self, amount: i128) -> bool {
         self.fund.try_transfer(&self.borrower, &self.other, &amount).is_ok()
@@ -207,7 +210,7 @@ fn the_same_tokens_cannot_be_pledged_twice() {
     let t = setup();
     t.pledge(&t.lender, 60);
     is_err(
-        t.reg.try_pledge(&t.borrower, &t.fund.address, &t.other, &41, &DUE),
+        t.reg.try_pledge(&t.borrower, &t.fund.address, &t.other, &t.other, &41, &DUE),
         PledgeError::InsufficientFreeBalance as u32,
     );
     t.pledge(&t.other, 40);
@@ -270,6 +273,52 @@ fn wallet_recovery_carries_the_pledge() {
 }
 
 #[test]
+fn recovery_into_a_wallet_with_pledges_keeps_the_oldest_first() {
+    let t = setup();
+    let new = Address::generate(&t.e);
+    t.ident.approve_holder(&new, &t.issuer);
+    t.fund.mint(&new, &50, &t.issuer);
+    let at = |time: u64, owner: &Address| {
+        t.e.ledger().set_timestamp(time);
+        t.reg.pledge(owner, &t.fund.address, &t.lender, &t.lender, &10, &DUE)
+    };
+    let expected = [at(10, &t.borrower), at(20, &new), at(30, &t.borrower), at(40, &new)];
+    t.ident.set_recovery(&t.borrower, &new);
+    t.fund.recover_balance(&t.borrower, &new, &t.issuer);
+    let list = t.reg.liens_of(&t.fund.address, &new);
+    assert_eq!(list.iter().map(|l| l.id).collect::<std::vec::Vec<_>>(), expected);
+    assert!(list.iter().all(|l| l.owner == new));
+    assert_eq!(t.reg.pledged(&t.fund.address, &new), 40);
+}
+
+/// On the network a transaction fails if someone else changed an entry it was built on.
+/// So an offer and a pledge must not write anything that all users share.
+#[test]
+fn different_users_never_write_the_same_entry() {
+    let t = setup();
+    // Instance storage of every contract here, where a global counter would live.
+    let shared = || {
+        let entries = t.e.to_ledger_snapshot().ledger_entries;
+        let mut all: std::vec::Vec<_> = entries
+            .iter()
+            .filter(|(k, _)| std::format!("{k:?}").contains("LedgerKeyContractInstance"))
+            .map(|(k, (v, _))| std::format!("{k:?} {:?}", v.data))
+            .collect();
+        all.sort();
+        all
+    };
+    let before = shared();
+    assert!(before.len() >= 8);
+    let a = t.open(60);
+    let b = t.loan.offer(&t.terms(60));
+    assert_ne!(a, b);
+    t.pledge(&t.other, 10);
+    assert_eq!(shared(), before);
+    let liens = t.reg.liens_of(&t.fund.address, &t.borrower);
+    assert_ne!(liens.get(0).unwrap().id, liens.get(1).unwrap().id);
+}
+
+#[test]
 fn no_pledge_when_the_token_does_not_call_the_module() {
     let t = setup();
     t.comp.remove_module_from(&ComplianceHook::Transferred, &t.reg.address, &t.issuer);
@@ -285,7 +334,7 @@ fn strangers_cannot_pledge_release_enforce_or_fake_hooks() {
     let id = t.pledge(&t.lender, 60);
     t.past_due();
     t.e.set_auths(&[]);
-    assert!(t.reg.try_pledge(&t.borrower, &t.fund.address, &t.other, &1, &DUE).is_err());
+    assert!(t.reg.try_pledge(&t.borrower, &t.fund.address, &t.other, &t.other, &1, &DUE).is_err());
     assert!(t.reg.try_release(&id, &60).is_err());
     assert!(t.reg.try_consume(&id, &60).is_err());
     assert!(t.enf.try_enforce(&id, &t.other, &100).is_err());
@@ -493,12 +542,100 @@ fn large_amounts_do_not_overflow() {
 }
 
 #[test]
+fn the_record_names_the_lender_and_only_the_agent_can_act() {
+    let t = setup();
+    let id = t.open(60);
+    let lien = t.reg.liens_of(&t.fund.address, &t.borrower).first().unwrap();
+    assert_eq!((&lien.secured_party, &lien.agent), (&t.lender, &t.loan.address));
+    // The holder cannot be the agent of a pledge on its own shares.
+    let own = t.reg.try_pledge(&t.borrower, &t.fund.address, &t.lender, &t.borrower, &1, &DUE);
+    is_err(own, PledgeError::InvalidParty as u32);
+    // The lender must go through the loan's rules, so it cannot skip the price check.
+    t.past_due();
+    t.e.mock_auths(&[MockAuth {
+        address: &t.lender,
+        invoke: &MockAuthInvoke {
+            contract: &t.enf.address,
+            fn_name: "enforce",
+            args: (&lien.id, &t.lender, 60_i128).into_val(&t.e),
+            sub_invokes: &[],
+        },
+    }]);
+    assert!(t.enf.try_enforce(&lien.id, &t.lender, &60).is_err());
+    t.e.mock_all_auths();
+    assert_eq!(t.loan.claim_default(&id), 52);
+}
+
+#[test]
+fn default_settles_without_any_issuer_power() {
+    let t = setup();
+    t.fund.revoke_role(&t.enf.address, &symbol_short!("seizer"), &t.issuer);
+    let id = t.open(60);
+    t.past_due();
+    assert_eq!(t.loan.claim_default(&id), 52);
+    assert_eq!((t.fund.balance(&t.lender), t.free()), (52, 48));
+}
+
+#[test]
+fn a_pledge_signed_a_few_ledgers_ago_is_still_valid() {
+    let t = setup();
+    // What the holder signs for the nested `approve` call.
+    let signed = || {
+        let auths = t.e.auths();
+        let calls = &auths[0].1.sub_invocations;
+        assert_eq!(calls.len(), 1);
+        let AuthorizedFunction::Contract((_, name, args)) = &calls[0].function else { panic!() };
+        assert_eq!(*name, Symbol::new(&t.e, "approve"));
+        u32::try_from_val(&t.e, &args.get(3).unwrap()).unwrap()
+    };
+    t.e.ledger().set_sequence_number(1_000_000);
+    let id = t.pledge(&t.lender, 10);
+    let first = signed();
+    t.reg.release(&id, &10);
+    t.e.ledger().set_sequence_number(1_000_012);
+    t.pledge(&t.lender, 10);
+    assert_eq!(signed(), first);
+}
+
+#[test]
+fn revoking_the_allowance_does_not_free_the_shares() {
+    let t = setup();
+    let until = t.e.ledger().max_live_until_ledger();
+    let role = symbol_short!("seizer");
+    let id = t.open(60);
+    t.fund.approve(&t.borrower, &t.enf.address, &0, &until);
+    assert!(!t.send(41));
+    t.past_due();
+    // Module only: the lender cannot take the shares, but the borrower cannot use them.
+    t.fund.revoke_role(&t.enf.address, &role, &t.issuer);
+    assert!(t.loan.try_claim_default(&id).is_err());
+    assert_eq!(t.reg.pledged(&t.fund.address, &t.borrower), 60);
+    assert!(!t.send(41));
+    // With the issuer's backing, revoking does not help the borrower at all.
+    t.fund.grant_role(&t.enf.address, &role, &t.issuer);
+    assert_eq!(t.loan.claim_default(&id), 52);
+}
+
+#[test]
+fn an_older_pledge_settles_even_if_a_freeze_leaves_younger_ones_short() {
+    let t = setup();
+    t.fund.revoke_role(&t.enf.address, &symbol_short!("seizer"), &t.issuer);
+    let first = t.reg.pledge(&t.borrower, &t.fund.address, &t.lender, &t.lender, &60, &DUE);
+    let second = t.reg.pledge(&t.borrower, &t.fund.address, &t.other, &t.other, &40, &DUE);
+    t.fund.freeze_partial_tokens(&t.borrower, &30, &t.issuer);
+    t.past_due();
+    assert_eq!(t.enf.enforce(&second, &t.other, &40), 10);
+    assert_eq!(t.enf.enforce(&first, &t.lender, &60), 60);
+}
+
+#[test]
 fn playground_only_touches_the_wallet_that_signs() {
     use demo_playground::{DemoPlayground, DemoPlaygroundClient, PlaygroundError};
     let t = setup();
+    let cash = TokenClient::new(&t.e, &t.e.register(demo_cash::DemoCash, ()));
     let play = DemoPlaygroundClient::new(
         &t.e,
-        &t.e.register(DemoPlayground, (&t.fund.address, &t.ident.address)),
+        &t.e.register(DemoPlayground, (&t.fund.address, &t.ident.address, &cash.address)),
     );
     let me = Address::generate(&t.e);
     assert!(t.ident.try_approve_holder(&me, &play.address).is_err());
@@ -508,14 +645,18 @@ fn playground_only_touches_the_wallet_that_signs() {
     is_err(play.try_set_freeze(&me, &1), PlaygroundError::NotJoined as u32);
     play.join(&me, &true);
     assert_eq!(t.e.auths()[0].0, me);
-    assert_eq!(t.fund.balance(&me), 1_000_000_000);
+    assert_eq!(t.fund.balance(&me), demo_playground::BORROWER_SHARES);
+    assert_eq!(cash.balance(&me), demo_playground::BORROWER_CASH);
+    let lender = Address::generate(&t.e);
+    play.join(&lender, &false);
+    assert_eq!((t.fund.balance(&lender), cash.balance(&lender)), (0, demo_playground::LENDER_CASH));
     is_err(play.try_join(&me, &true), PlaygroundError::AlreadyJoined as u32);
     play.set_freeze(&me, &30);
     assert_eq!(t.e.auths()[0].0, me);
     play.set_freeze(&me, &10);
     assert_eq!(t.fund.get_frozen_tokens(&me), 10);
     // Lifting the freeze never touches a pledge.
-    t.reg.pledge(&me, &t.fund.address, &t.other, &60, &DUE);
+    t.reg.pledge(&me, &t.fund.address, &t.other, &t.other, &60, &DUE);
     play.set_freeze(&me, &0);
     assert_eq!(t.reg.pledged(&t.fund.address, &me), 60);
     t.e.set_auths(&[]);
@@ -542,6 +683,10 @@ fn fuzz(seeds: core::ops::Range<u64>) {
         StellarAssetClient::new(&t.e, &t.cash.address).mint(&t.borrower, &10_000);
         StellarAssetClient::new(&t.e, &t.cash.address).mint(&t.lender, &10_000);
         t.fund.grant_role(&t.issuer, &symbol_short!("seizer"), &t.issuer);
+        // Half the runs: the issuer installed the module and gave the enforcer nothing.
+        if seed % 2 == 0 {
+            t.fund.revoke_role(&t.enf.address, &symbol_short!("seizer"), &t.issuer);
+        }
         let supply = t.fund.total_supply();
         let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
         let mut rnd = |n: u64| {
@@ -550,11 +695,14 @@ fn fuzz(seeds: core::ops::Range<u64>) {
             x ^= x << 17;
             (x >> 8) % n
         };
-        let (mut now, mut loans, mut liens, mut seized) = (0u64, 0u64, std::vec![], false);
+        let (mut now, mut loans, mut liens, mut seized) = (0u64, std::vec::Vec::<BytesN<32>>::new(), std::vec![], false);
         for step in 0..60 {
             let n = rnd(60) as i128 + 1;
             // Mostly recent loans, so repay and claim usually meet an open one.
-            let id = loans.saturating_sub(rnd(3)).max(1);
+            let id = match loans.len() {
+                0 => BytesN::from_array(&t.e, &[0; 32]),
+                n => loans[n.saturating_sub(1 + rnd(3) as usize)].clone(),
+            };
             let before_free = {
                 let s = t.fund.get_frozen_tokens(&t.borrower);
                 t.free() - s
@@ -565,7 +713,7 @@ fn fuzz(seeds: core::ops::Range<u64>) {
                     assert_eq!(ok, n <= before_free, "seed {seed} step {step}");
                 }
                 1 => {
-                    let r = t.reg.try_pledge(&t.borrower, &t.fund.address, &t.other, &n, &now);
+                    let r = t.reg.try_pledge(&t.borrower, &t.fund.address, &t.other, &t.other, &n, &now);
                     if let Ok(Ok(l)) = r {
                         liens.push(l);
                     }
@@ -574,7 +722,7 @@ fn fuzz(seeds: core::ops::Range<u64>) {
                     let _ = t.reg.try_release(&liens[rnd(liens.len() as u64) as usize], &n);
                 }
                 3 if !liens.is_empty() => {
-                    let l = liens[rnd(liens.len() as u64) as usize];
+                    let l = liens[rnd(liens.len() as u64) as usize].clone();
                     let _ = t.enf.try_enforce(&l, &t.other, &n);
                 }
                 4 => {
@@ -597,9 +745,9 @@ fn fuzz(seeds: core::ops::Range<u64>) {
                         due: now + 100,
                         ..t.terms(1)
                     };
-                    if t.loan.try_offer(&terms).is_ok() {
-                        loans += 1;
-                        hits[0] += t.loan.try_accept(&loans).is_ok() as u32;
+                    if let Ok(Ok(new)) = t.loan.try_offer(&terms) {
+                        hits[0] += t.loan.try_accept(&new).is_ok() as u32;
+                        loans.push(new);
                     }
                 }
                 9 => {
@@ -633,6 +781,10 @@ fn fuzz(seeds: core::ops::Range<u64>) {
                 11 => {
                     let _ = t.loan.try_cancel(&id);
                 }
+                13 if rnd(4) == 0 => {
+                    let until = t.e.ledger().max_live_until_ledger();
+                    t.fund.approve(&t.borrower, &t.enf.address, &0, &until);
+                }
                 12 => {
                     t.nav(ONE / 2 + ONE * rnd(100) as i128 / 100, now);
                     t.fx(CASH_ONE, now);
@@ -650,8 +802,8 @@ fn fuzz(seeds: core::ops::Range<u64>) {
             assert_eq!(t.fund.total_supply(), supply);
             let mut waiting = 0;
             let mut open_liens = 0;
-            for i in 1..=loans {
-                if let Some(l) = t.loan.get_loan(&i) {
+            for i in &loans {
+                if let Some(l) = t.loan.get_loan(i) {
                     match l.active.first() {
                         None => waiting += l.terms.principal,
                         Some(a) => {
@@ -665,7 +817,7 @@ fn fuzz(seeds: core::ops::Range<u64>) {
             }
             assert_eq!(t.cash.balance(&t.loan.address), waiting);
             // No pledge is left behind by a closed loan.
-            let ours = list.iter().filter(|l| l.secured_party == t.loan.address).count();
+            let ours = list.iter().filter(|l| l.agent == t.loan.address).count();
             assert_eq!(ours, open_liens, "seed {seed} step {step}");
         }
     }

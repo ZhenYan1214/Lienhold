@@ -11,7 +11,7 @@
 use interfaces::Lien;
 use soroban_sdk::{
     contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error,
-    token::TokenClient, Address, Env, String, Symbol, Vec,
+    token::TokenClient, xdr::ToXdr, Address, BytesN, Env, String, Symbol, Vec,
 };
 use stellar_access::access_control::{self as access_control, AccessControl};
 use stellar_macros::only_admin;
@@ -53,8 +53,10 @@ pub enum PledgeError {
 #[contracttype]
 enum Key {
     Enforcer,
-    NextId,
-    Lien(u64),
+    /// How many pledges (token, owner) ever made. Kept per wallet, so that pledges by
+    /// different wallets never touch the same entry and can run in the same ledger.
+    Count(Address, Address),
+    Lien(BytesN<32>),
     /// Lien ids for (token, owner), oldest first. Oldest has priority.
     Index(Address, Address),
     Total(Address, Address),
@@ -68,7 +70,8 @@ pub struct Pledged {
     pub owner: Address,
     #[topic]
     pub secured_party: Address,
-    pub lien_id: u64,
+    pub agent: Address,
+    pub lien_id: BytesN<32>,
     pub amount: i128,
     pub enforceable_after: u64,
 }
@@ -76,14 +79,14 @@ pub struct Pledged {
 #[contractevent]
 pub struct Released {
     #[topic]
-    pub lien_id: u64,
+    pub lien_id: BytesN<32>,
     pub amount: i128,
 }
 
 #[contractevent]
 pub struct Enforced {
     #[topic]
-    pub lien_id: u64,
+    pub lien_id: BytesN<32>,
     pub amount: i128,
 }
 
@@ -128,19 +131,24 @@ impl PledgeRegistry {
     }
 
     /// Pledges `amount` of `owner`'s tokens to `secured_party`. Signed by the owner.
+    ///
+    /// The same signature lets the enforcer spend what is pledged, so a default can be
+    /// settled without the issuer giving anyone its forced-transfer power. The enforcer
+    /// still moves nothing unless the pledge is due and the agent asks.
     pub fn pledge(
         e: &Env,
         owner: Address,
         token: Address,
         secured_party: Address,
+        agent: Address,
         amount: i128,
         enforceable_after: u64,
-    ) -> u64 {
+    ) -> BytesN<32> {
         owner.require_auth();
         if amount <= 0 {
             panic_with_error!(e, PledgeError::InvalidAmount);
         }
-        if secured_party == owner {
+        if secured_party == owner || agent == owner {
             panic_with_error!(e, PledgeError::InvalidParty);
         }
         if !Self::is_protected(e, token.clone()) {
@@ -160,29 +168,42 @@ impl PledgeRegistry {
             panic_with_error!(e, PledgeError::TooManyLiens);
         }
 
-        let id: u64 = e.storage().instance().get(&Key::NextId).unwrap_or(1);
-        e.storage().instance().set(&Key::NextId, &(id + 1));
+        let count_key = Key::Count(token.clone(), owner.clone());
+        let count: u32 = e.storage().persistent().get(&count_key).unwrap_or(0);
+        save(e, &count_key, &(count + 1));
+        let seed = (token.clone(), owner.clone(), count).to_xdr(e);
+        let id: BytesN<32> = e.crypto().sha256(&seed).into();
         e.storage().instance().extend_ttl(TTL_THRESHOLD, TTL_EXTEND);
-        ids.push_back(id);
+        ids.push_back(id.clone());
         save(e, &Key::Index(token.clone(), owner.clone()), &ids);
         save(e, &Key::Total(token.clone(), owner.clone()), &(total + amount));
         let lien = Lien {
-            id,
+            id: id.clone(),
             token: token.clone(),
             owner: owner.clone(),
             secured_party: secured_party.clone(),
+            agent: agent.clone(),
             amount,
+            pledged_at: e.ledger().timestamp(),
             enforceable_after,
         };
-        save(e, &Key::Lien(id), &lien);
-        Pledged { token, owner, secured_party, lien_id: id, amount, enforceable_after }.publish(e);
+        save(e, &Key::Lien(id.clone()), &lien);
+        if let Some(enforcer) = e.storage().instance().get::<_, Address>(&Key::Enforcer) {
+            // The holder signs this number, so it must be the same when the transaction is
+            // built and when it runs a few ledgers later. It changes only every 30 days.
+            let step = 30 * DAY;
+            let until = e.ledger().max_live_until_ledger() / step * step;
+            TokenClient::new(e, &token).approve(&owner, &enforcer, &(total + amount), &until);
+        }
+        Pledged { token, owner, secured_party, agent, lien_id: id.clone(), amount, enforceable_after }
+            .publish(e);
         id
     }
 
-    /// Frees all or part of a pledge. Signed by the secured party.
-    pub fn release(e: &Env, lien_id: u64, amount: i128) {
-        let lien = load(e, lien_id);
-        lien.secured_party.require_auth();
+    /// Frees all or part of a pledge. Signed by the agent.
+    pub fn release(e: &Env, lien_id: BytesN<32>, amount: i128) {
+        let lien = load(e, &lien_id);
+        lien.agent.require_auth();
         if amount <= 0 || amount > lien.amount {
             panic_with_error!(e, PledgeError::InvalidAmount);
         }
@@ -193,7 +214,7 @@ impl PledgeRegistry {
     /// Takes up to `amount` of a due pledge off the books and returns how much. It can
     /// be less if the issuer froze or seized part of the wallet.
     /// Only the enforcer can call this, right before it moves the tokens.
-    pub fn consume(e: &Env, lien_id: u64, amount: i128) -> i128 {
+    pub fn consume(e: &Env, lien_id: BytesN<32>, amount: i128) -> i128 {
         let enforcer: Address = e
             .storage()
             .instance()
@@ -203,7 +224,7 @@ impl PledgeRegistry {
         if amount <= 0 {
             panic_with_error!(e, PledgeError::InvalidAmount);
         }
-        let lien = load(e, lien_id);
+        let lien = load(e, &lien_id);
         if e.ledger().timestamp() <= lien.enforceable_after {
             panic_with_error!(e, PledgeError::NotYetEnforceable);
         }
@@ -219,14 +240,14 @@ impl PledgeRegistry {
         amount
     }
 
-    pub fn get_lien(e: &Env, lien_id: u64) -> Option<Lien> {
+    pub fn get_lien(e: &Env, lien_id: BytesN<32>) -> Option<Lien> {
         e.storage().persistent().get(&Key::Lien(lien_id))
     }
 
     pub fn liens_of(e: &Env, token: Address, owner: Address) -> Vec<Lien> {
         let mut out = Vec::new(e);
         for id in index(e, &token, &owner).iter() {
-            out.push_back(load(e, id));
+            out.push_back(load(e, &id));
         }
         out
     }
@@ -237,8 +258,8 @@ impl PledgeRegistry {
 
     /// How much of the pledge the wallet can really cover now, after tokens frozen
     /// by the issuer and older pledges.
-    pub fn coverage(e: &Env, lien_id: u64) -> i128 {
-        coverage(e, &load(e, lien_id))
+    pub fn coverage(e: &Env, lien_id: BytesN<32>) -> i128 {
+        coverage(e, &load(e, &lien_id))
     }
 
     /// True only if the token really calls this module on transfers and burns.
@@ -276,7 +297,10 @@ impl ComplianceModule for PledgeRegistry {
         if pledged == 0 {
             return;
         }
+        let enforcer: Option<Address> = e.storage().instance().get(&Key::Enforcer);
         match kind {
+            // `consume` already checked this one and took it off the books.
+            TransferKind::Delegated(spender) if Some(&spender) == enforcer.as_ref() => {}
             TransferKind::Standard | TransferKind::Delegated(_) => {
                 if from.balance - from.frozen - pledged < amount {
                     panic_with_error!(e, PledgeError::TokensPledged);
@@ -322,14 +346,14 @@ fn save<V: soroban_sdk::IntoVal<Env, soroban_sdk::Val>>(e: &Env, key: &Key, valu
     e.storage().persistent().extend_ttl(key, TTL_THRESHOLD, TTL_EXTEND);
 }
 
-fn load(e: &Env, id: u64) -> Lien {
+fn load(e: &Env, id: &BytesN<32>) -> Lien {
     e.storage()
         .persistent()
-        .get(&Key::Lien(id))
+        .get(&Key::Lien(id.clone()))
         .unwrap_or_else(|| panic_with_error!(e, PledgeError::LienNotFound))
 }
 
-fn index(e: &Env, token: &Address, owner: &Address) -> Vec<u64> {
+fn index(e: &Env, token: &Address, owner: &Address) -> Vec<BytesN<32>> {
     e.storage()
         .persistent()
         .get(&Key::Index(token.clone(), owner.clone()))
@@ -348,7 +372,7 @@ fn coverage(e: &Env, lien: &Lien) -> i128 {
         if id == lien.id {
             break;
         }
-        left -= load(e, id).amount;
+        left -= load(e, &id).amount;
     }
     left.clamp(0, lien.amount)
 }
@@ -357,16 +381,16 @@ fn reduce(e: &Env, lien: &Lien, amount: i128) {
     let total_key = Key::Total(lien.token.clone(), lien.owner.clone());
     save(e, &total_key, &(total(e, &lien.token, &lien.owner) - amount));
     if amount == lien.amount {
-        e.storage().persistent().remove(&Key::Lien(lien.id));
+        e.storage().persistent().remove(&Key::Lien(lien.id.clone()));
         let mut ids = index(e, &lien.token, &lien.owner);
-        if let Some(i) = ids.first_index_of(lien.id) {
+        if let Some(i) = ids.first_index_of(&lien.id) {
             ids.remove(i);
         }
         save(e, &Key::Index(lien.token.clone(), lien.owner.clone()), &ids);
     } else {
         let mut rest = lien.clone();
         rest.amount -= amount;
-        save(e, &Key::Lien(lien.id), &rest);
+        save(e, &Key::Lien(lien.id.clone()), &rest);
     }
 }
 
@@ -374,16 +398,23 @@ fn migrate(e: &Env, token: &Address, old: &Address, new: &Address) {
     if old == new {
         return;
     }
-    let moving = index(e, token, old);
-    let mut ids = index(e, token, new);
-    for id in moving.iter() {
-        let mut lien = load(e, id);
+    // Both lists are oldest first. Merge them so that priority does not change.
+    let mut staying = index(e, token, new);
+    let mut ids = Vec::new(e);
+    for id in index(e, token, old).iter() {
+        let mut lien = load(e, &id);
+        while let Some(first) = staying.first() {
+            if load(e, &first).pledged_at > lien.pledged_at {
+                break;
+            }
+            ids.push_back(first);
+            staying.remove(0);
+        }
         lien.owner = new.clone();
-        save(e, &Key::Lien(id), &lien);
-        // Keep the merged list ordered by id, so priority does not change.
-        let at = ids.iter().position(|x| x > id).map(|p| p as u32).unwrap_or(ids.len());
-        ids.insert(at, id);
+        save(e, &Key::Lien(id.clone()), &lien);
+        ids.push_back(id);
     }
+    ids.append(&staying);
     let sum = total(e, token, old) + total(e, token, new);
     save(e, &Key::Index(token.clone(), new.clone()), &ids);
     save(e, &Key::Total(token.clone(), new.clone()), &sum);

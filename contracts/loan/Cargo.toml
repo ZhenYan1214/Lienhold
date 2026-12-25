@@ -26,3 +26,4 @@ demo-compliance = { path = "../demo-compliance" }
 demo-identity = { path = "../demo-identity" }
 demo-oracle = { path = "../demo-oracle" }
 demo-playground = { path = "../demo-playground" }
+demo-cash = { path = "../demo-cash" }

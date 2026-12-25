@@ -7,7 +7,7 @@
 use interfaces::{EnforcerClient, RegistryClient};
 use soroban_sdk::{
     contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error,
-    token::TokenClient, Address, Env, Vec,
+    token::TokenClient, xdr::ToXdr, Address, BytesN, Env, Vec,
 };
 
 mod price;
@@ -58,7 +58,7 @@ pub struct Terms {
 #[contracttype]
 #[derive(Clone)]
 pub struct Active {
-    pub lien_id: u64,
+    pub lien_id: BytesN<32>,
     /// What is still owed. Falls below `repay_amount` only after a partial claim.
     pub debt: i128,
     pub start_quote: Quote,
@@ -83,7 +83,7 @@ pub struct Owed {
 #[contractevent]
 pub struct Defaulted {
     #[topic]
-    pub loan_id: u64,
+    pub loan_id: BytesN<32>,
     pub shares_to_lender: i128,
     pub shares_unlocked: i128,
     pub debt_left: i128,
@@ -94,10 +94,11 @@ enum Key {
     Registry,
     Enforcer,
     Config,
-    NextId,
+    /// Offers made so far by a lender. Not shared, so lenders never block each other.
+    Count(Address),
     Feed(Address),
-    Loan(u64),
-    Owed(u64),
+    Loan(BytesN<32>),
+    Owed(BytesN<32>),
 }
 
 const TTL: u32 = 90 * 17_280;
@@ -127,7 +128,7 @@ impl LoanContract {
     }
 
     /// The lender posts terms for one borrower and puts the cash in this contract.
-    pub fn offer(e: &Env, terms: Terms) -> u64 {
+    pub fn offer(e: &Env, terms: Terms) -> BytesN<32> {
         terms.lender.require_auth();
         if terms.principal <= 0
             || terms.repay_amount < terms.principal
@@ -140,21 +141,23 @@ impl LoanContract {
         }
         feed(e, &terms.cash);
         feed(e, &terms.collateral);
-        let id: u64 = e.storage().instance().get(&Key::NextId).unwrap_or(1);
-        e.storage().instance().set(&Key::NextId, &(id + 1));
+        let count_key = Key::Count(terms.lender.clone());
+        let count: u32 = e.storage().persistent().get(&count_key).unwrap_or(0);
+        put(e, &count_key, &(count + 1));
+        let id: BytesN<32> = e.crypto().sha256(&(terms.lender.clone(), count).to_xdr(e)).into();
         e.storage().instance().extend_ttl(TTL - 17_280, TTL);
         TokenClient::new(e, &terms.cash).transfer(
             &terms.lender,
             &e.current_contract_address(),
             &terms.principal,
         );
-        put(e, &Key::Loan(id), &Loan { terms, active: Vec::new(e) });
+        put(e, &Key::Loan(id.clone()), &Loan { terms, active: Vec::new(e) });
         id
     }
 
     /// Takes the cash back if the borrower has not accepted.
-    pub fn cancel(e: &Env, id: u64) {
-        let t = take_offer(e, id);
+    pub fn cancel(e: &Env, id: BytesN<32>) {
+        let t = take_offer(e, id.clone());
         t.lender.require_auth();
         let me = e.current_contract_address();
         TokenClient::new(e, &t.cash).transfer(&me, &t.lender, &t.principal);
@@ -162,8 +165,8 @@ impl LoanContract {
 
     /// The borrower accepts. Pledge and cash happen together or not at all. Needs a
     /// fresh price, and enough collateral at that price.
-    pub fn accept(e: &Env, id: u64) {
-        let t = take_offer(e, id);
+    pub fn accept(e: &Env, id: BytesN<32>) {
+        let t = take_offer(e, id.clone());
         t.borrower.require_auth();
         if t.due <= e.ledger().timestamp() {
             panic_with_error!(e, LoanError::InvalidTerms);
@@ -174,8 +177,15 @@ impl LoanContract {
             panic_with_error!(e, LoanError::NotEnoughCollateral);
         }
         let me = e.current_contract_address();
-        let lien_id =
-            registry(e).pledge(&t.borrower, &t.collateral, &me, &t.collateral_amount, &t.due);
+        // The pledge is on record for the lender. This contract is only its agent.
+        let lien_id = registry(e).pledge(
+            &t.borrower,
+            &t.collateral,
+            &t.lender,
+            &me,
+            &t.collateral_amount,
+            &t.due,
+        );
         TokenClient::new(e, &t.cash).transfer(&me, &t.borrower, &t.principal);
         let active = Vec::from_array(e, [Active { lien_id, debt: t.repay_amount, start_quote }]);
         put(e, &Key::Loan(id), &Loan { terms: t, active });
@@ -184,8 +194,8 @@ impl LoanContract {
     /// Pays the debt and unlocks the pledge, until the lender has claimed. The cash goes
     /// through this contract, so a lender who cannot or will not receive it cannot
     /// block the repayment; it then waits for `withdraw`.
-    pub fn repay(e: &Env, id: u64) {
-        let (t, a) = take_active(e, id);
+    pub fn repay(e: &Env, id: BytesN<32>) {
+        let (t, a) = take_active(e, id.clone());
         t.borrower.require_auth();
         let cash = TokenClient::new(e, &t.cash);
         let me = e.current_contract_address();
@@ -198,7 +208,7 @@ impl LoanContract {
 
     /// Sends a repayment that could not be delivered. Anyone may call; only the lender
     /// is paid.
-    pub fn withdraw(e: &Env, id: u64) {
+    pub fn withdraw(e: &Env, id: BytesN<32>) {
         let key = Key::Owed(id);
         let owed: Owed = e
             .storage()
@@ -213,8 +223,8 @@ impl LoanContract {
     /// After the due date: the lender takes shares worth the debt plus the penalty, and
     /// the rest is unlocked. If the issuer froze part of the wallet and the payout falls
     /// short, the loan stays open for the unpaid part. Returns the shares paid.
-    pub fn claim_default(e: &Env, id: u64) -> i128 {
-        let (t, a) = take_active(e, id);
+    pub fn claim_default(e: &Env, id: BytesN<32>) -> i128 {
+        let (t, a) = take_active(e, id.clone());
         t.lender.require_auth();
         let now = e.ledger().timestamp();
         if now <= t.due {
@@ -235,7 +245,7 @@ impl LoanContract {
         let (unlocked, debt_left) = if paid < target {
             let left = price::unpaid(e, a.debt, paid, full);
             let active = Vec::from_array(e, [Active { debt: left, ..a }]);
-            put(e, &Key::Loan(id), &Loan { terms: t, active });
+            put(e, &Key::Loan(id.clone()), &Loan { terms: t, active });
             (0, left)
         } else {
             (unlock_rest(e, a.lien_id), 0)
@@ -245,11 +255,11 @@ impl LoanContract {
         paid
     }
 
-    pub fn get_loan(e: &Env, id: u64) -> Option<Loan> {
+    pub fn get_loan(e: &Env, id: BytesN<32>) -> Option<Loan> {
         e.storage().persistent().get(&Key::Loan(id))
     }
 
-    pub fn get_owed(e: &Env, id: u64) -> Option<Owed> {
+    pub fn get_owed(e: &Env, id: BytesN<32>) -> Option<Owed> {
         e.storage().persistent().get(&Key::Owed(id))
     }
 
@@ -289,7 +299,7 @@ fn pair_quote(e: &Env, collateral: &Address, cash: &Address) -> Option<Quote> {
 }
 
 /// Releases whatever is left of a pledge and returns how much that was.
-fn unlock_rest(e: &Env, lien_id: u64) -> i128 {
+fn unlock_rest(e: &Env, lien_id: BytesN<32>) -> i128 {
     match registry(e).get_lien(&lien_id) {
         Some(lien) => {
             registry(e).release(&lien_id, &lien.amount);
@@ -300,7 +310,7 @@ fn unlock_rest(e: &Env, lien_id: u64) -> i128 {
 }
 
 /// Loads and closes a loan. A later failure reverts the whole call.
-fn take(e: &Env, id: u64) -> Loan {
+fn take(e: &Env, id: BytesN<32>) -> Loan {
     let key = Key::Loan(id);
     let loan = e
         .storage()
@@ -311,7 +321,7 @@ fn take(e: &Env, id: u64) -> Loan {
     loan
 }
 
-fn take_offer(e: &Env, id: u64) -> Terms {
+fn take_offer(e: &Env, id: BytesN<32>) -> Terms {
     let loan = take(e, id);
     if !loan.active.is_empty() {
         panic_with_error!(e, LoanError::AlreadyAccepted);
@@ -319,7 +329,7 @@ fn take_offer(e: &Env, id: u64) -> Terms {
     loan.terms
 }
 
-fn take_active(e: &Env, id: u64) -> (Terms, Active) {
+fn take_active(e: &Env, id: BytesN<32>) -> (Terms, Active) {
     let loan = take(e, id);
     match loan.active.first() {
         Some(a) => (loan.terms, a),

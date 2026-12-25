@@ -1,0 +1,14 @@
+name: test
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal
+      - run: cargo +stable test --workspace --locked
+      - name: Web files parse
+        run: for f in web/app.js web/chain.js web/text.js; do cp "$f" /tmp/x.mjs && node --check /tmp/x.mjs; done

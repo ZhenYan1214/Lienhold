@@ -21,19 +21,20 @@ dep COMP lender demo_compliance --admin "$I" --manager "$I" &
 dep REG borrower pledge_registry --admin "$I" &
 dep NAV other demo_oracle --admin "$I" --decimals 14 &
 par
+dep CASH other demo_cash &
+par
 IDENT=$(cat "$T/IDENT") COMP=$(cat "$T/COMP") REG=$(cat "$T/REG") NAV=$(cat "$T/NAV")
-dep TOKEN issuer demo_token --name "Demo Fund" --symbol DFUND --admin "$I" --manager "$I" --compliance "$COMP" --identity_verifier "$IDENT" &
+dep TOKEN issuer demo_token --name "Treasury Fund (demo)" --symbol DTF --admin "$I" --manager "$I" --compliance "$COMP" --identity_verifier "$IDENT" &
 dep ENF lender enforcer --registry "$REG" &
 par
-TOKEN=$(cat "$T/TOKEN") ENF=$(cat "$T/ENF")
-CASH=$(stellar contract id asset --asset native)
-# Reflector's public testnet feed prices the cash side (testnet XLM). The demo fund
-# has no market, so its price comes from the demo oracle.
+TOKEN=$(cat "$T/TOKEN") ENF=$(cat "$T/ENF") CASH=$(cat "$T/CASH")
+# Test dollars are priced with Reflector's live USDC feed on testnet. The demo fund has
+# no market, so its price comes from the demo oracle.
 REFLECTOR=CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63
-dep PLAY other demo_playground --token "$TOKEN" --identity "$IDENT" &
+dep PLAY other demo_playground --token "$TOKEN" --identity "$IDENT" --cash "$CASH" &
 dep LOAN lender loan --registry "$REG" --enforcer "$ENF" \
   --config '{"max_ltv_bps":9000,"penalty_bps":100,"price_grace":259200}' \
-  --feeds "[{\"token\":\"$TOKEN\",\"oracle\":\"$NAV\",\"asset\":{\"Stellar\":\"$TOKEN\"},\"max_age\":345600},{\"token\":\"$CASH\",\"oracle\":\"$REFLECTOR\",\"asset\":{\"Other\":\"XLM\"},\"max_age\":1800}]" &
+  --feeds "[{\"token\":\"$TOKEN\",\"oracle\":\"$NAV\",\"asset\":{\"Stellar\":\"$TOKEN\"},\"max_age\":345600},{\"token\":\"$CASH\",\"oracle\":\"$REFLECTOR\",\"asset\":{\"Other\":\"USDC\"},\"max_age\":1800}]" &
 par
 LOAN=$(cat "$T/LOAN") PLAY=$(cat "$T/PLAY")
 cat > deployments/testnet.env <<X
