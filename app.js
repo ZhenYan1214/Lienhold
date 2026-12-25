@@ -475,15 +475,17 @@ function tick() {
 }
 
 // ---- look up any wallet ----
+let lookups = 0;
 async function look(address, quiet) {
+  const mine = ++lookups; // a slow answer must not cover a newer one
   if (!validAddress(address)) return drawLook({ say: "lookBad" });
   if (!quiet) drawLook({ say: "looking" });
   try {
     const [w, on] = await Promise.all([wallet(address), isProtected()]);
-    drawLook({ w, on, address });
+    if (mine === lookups) drawLook({ w, on, address });
   } catch (e) {
     console.error(e);
-    drawLook({ say: "lookFail" });
+    if (mine === lookups) drawLook({ say: "lookFail" });
   }
 }
 function drawLook(r = s.look) {
