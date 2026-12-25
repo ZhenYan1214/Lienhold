@@ -59,10 +59,19 @@ export async function read(id, method, args) {
 }
 
 export async function send(key, id, method, args) {
-  const tx = check(await (await client(id, key))[method](args, { timeoutInSeconds: 60 }));
-  const sent = await tx.signAndSend();
-  return { result: sent.result, hash: sent.sendTransactionResponse.hash };
+  // A transaction is built on the state of a moment ago. If someone else changed that
+  // state first (a new price, say), the network rejects it whole, so it is safe to retry.
+  for (let left = 1; ; left--) {
+    const tx = check(await (await client(id, key))[method](args, { timeoutInSeconds: 60 }));
+    const sent = await tx.signAndSend();
+    if (sent.getTransactionResponse?.status === "SUCCESS")
+      return { result: sent.result, hash: sent.sendTransactionResponse.hash };
+    if (sent.getTransactionResponse?.status !== "FAILED" || !left) throw new Error(`transaction ${sent.sendTransactionResponse?.hash}`);
+  }
 }
+
+export const toHex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+export const fromHex = (hex) => Uint8Array.from(hex.match(/../g), (h) => parseInt(h, 16));
 
 export const newKey = () => S.Keypair.random();
 export const loadKey = (secret) => S.Keypair.fromSecret(secret);
@@ -72,18 +81,36 @@ export async function fund(key) {
   if (!r.ok) throw new Error("friendbot");
 }
 
-/** Reads everything the page shows, in parallel. */
-export async function snapshot(borrower, lender, loanId) {
-  const [shares, frozen, liens, lenderShares, cash, lenderCash, quote, loan] = await Promise.all([
-    read(C.TOKEN, "balance", { account: borrower }),
-    read(C.TOKEN, "get_frozen_tokens", { user_address: borrower }),
-    read(C.REG, "liens_of", { token: C.TOKEN, owner: borrower }),
-    read(C.TOKEN, "balance", { account: lender }),
-    read(C.CASH, "balance", { id: borrower }),
-    read(C.CASH, "balance", { id: lender }),
-    read(C.LOAN, "get_quote", { collateral: C.TOKEN, cash: C.CASH }),
-    loanId ? read(C.LOAN, "get_loan", { id: BigInt(loanId) }) : undefined,
+/** Every pledge on a wallet, as anyone can read it from the chain. */
+export async function wallet(owner) {
+  const [shares, frozen, liens] = await Promise.all([
+    read(C.TOKEN, "balance", { account: owner }),
+    read(C.TOKEN, "get_frozen_tokens", { user_address: owner }),
+    read(C.REG, "liens_of", { token: C.TOKEN, owner }),
   ]);
   const pledged = liens.reduce((a, l) => a + l.amount, 0n);
-  return { shares, frozen, liens, pledged, lenderShares, cash, lenderCash, quote, loan };
+  return { shares, frozen, liens, pledged };
+}
+
+export const isProtected = () => read(C.REG, "is_protected", { token: C.TOKEN });
+export const validAddress = (a) => S.StrKey.isValidEd25519PublicKey(a) || S.StrKey.isValidContract(a);
+
+/** Reads everything the demo shows, in parallel. */
+export async function snapshot(borrower, banks, loans) {
+  const bank = async (b) => {
+    const [shares, cash, loan] = await Promise.all([
+      read(C.TOKEN, "balance", { account: banks[b] }),
+      read(C.CASH, "balance", { account: banks[b] }),
+      loans[b] ? read(C.LOAN, "get_loan", { id: fromHex(loans[b]) }) : undefined,
+    ]);
+    return { shares, cash, loan };
+  };
+  const [w, cash, quote, A, B] = await Promise.all([
+    wallet(borrower),
+    read(C.CASH, "balance", { account: borrower }),
+    read(C.LOAN, "get_quote", { collateral: C.TOKEN, cash: C.CASH }),
+    bank("A"),
+    bank("B"),
+  ]);
+  return { ...w, cash, quote, A, B };
 }

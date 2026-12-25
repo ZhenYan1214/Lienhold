@@ -1,26 +1,32 @@
-import { C, UNIT, Refused, read, send, newKey, loadKey, fund, snapshot } from "./chain.js";
+import { C, UNIT, Refused, read, send, newKey, loadKey, fund, snapshot, wallet, isProtected, validAddress, toHex, fromHex } from "./chain.js";
 import { T } from "./text.js";
 
 const $ = (id) => document.getElementById(id);
 const EXPLORER = "https://stellar.expert/explorer/testnet";
-const STORE = "lienhold-demo-v2";
+const STORE = "lienhold-demo-v4";
+const BANKS = ["A", "B"];
+const LOT = 10_000n * UNIT; // one square on the certificate
+const FULL = 100n * LOT;
 
 // ---- state ----
 const saved = JSON.parse(sessionStorage.getItem(STORE) ?? "null");
 const s = {
   lang: localStorage.getItem("lienhold-lang") ?? (navigator.language.startsWith("zh") ? "zh" : "en"),
-  tab: saved?.tab ?? "lender",
+  tab: saved?.tab ?? "A",
   secrets: saved?.secrets ?? null,
-  loanId: saved?.loanId ?? null,
+  loans: saved?.loans ?? { A: null, B: null },
   log: saved?.log ?? [],
-  form: { pledge: "60", cash: "", due: "120", send: "", freeze: "10" },
+  form: { A: { due: "120" }, B: { due: "120" }, send: "", freeze: "100,000" },
   snap: null,
   busy: null,
+  latest: null,
+  look: null,
 };
-let keys = s.secrets && { borrower: loadKey(s.secrets.borrower), lender: loadKey(s.secrets.lender) };
+const load3 = (k) => ({ borrower: loadKey(k.borrower), A: loadKey(k.A), B: loadKey(k.B) });
+let keys = s.secrets && load3(s.secrets);
 const t = () => T[s.lang];
 const save = () =>
-  sessionStorage.setItem(STORE, JSON.stringify({ tab: s.tab, secrets: s.secrets, loanId: s.loanId, log: s.log }));
+  sessionStorage.setItem(STORE, JSON.stringify({ tab: s.tab, secrets: s.secrets, loans: s.loans, log: s.log }));
 
 // ---- small helpers ----
 function el(tag, props = {}, ...kids) {
@@ -34,30 +40,42 @@ function el(tag, props = {}, ...kids) {
   return n;
 }
 const link = (href, text) => el("a", { href, target: "_blank", rel: "noopener" }, text);
-const fmt = (units, digits = 2) =>
-  (Number(units) / 1e7).toLocaleString("en-US", { maximumFractionDigits: digits });
-const xlm = (units) => `${fmt(units)} XLM`;
+const fmt = (u) => (Number(u) / 1e7).toLocaleString("en-US", { maximumFractionDigits: 0 });
+const usd = (u) => `$${fmt(u)}`;
 const short = (a) => `${a.slice(0, 4)}…${a.slice(-4)}`;
-const time = (sec) =>
-  new Date(Number(sec) * 1000).toLocaleString(s.lang === "zh" ? "zh-TW" : "en-GB", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
-const nowSec = () => Math.floor(Date.now() / 1000);
 const min = (a, b) => (a < b ? a : b);
-/** "12.5" -> 125000000n, or null if it is not a positive amount. */
-function units(text) {
-  if (!/^\d{1,9}(\.\d{1,7})?$/.test(text.trim())) return null;
-  const [a, b = ""] = text.trim().split(".");
-  const v = BigInt(a) * UNIT + BigInt(b.padEnd(7, "0"));
-  return v > 0n ? v : null;
+const max = (a, b) => (a > b ? a : b);
+const time = (sec) =>
+  new Date(Number(sec) * 1000).toLocaleString(s.lang === "zh" ? "zh-TW" : "en-GB", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+const nowSec = () => Math.floor(Date.now() / 1000);
+/** "12,000.5" -> 120005000000n, or null if it is not a positive amount. */
+function units(text = "") {
+  const v = text.trim().replace(/,/g, "");
+  if (!/^\d{1,10}(\.\d{1,7})?$/.test(v)) return null;
+  const [a, b = ""] = v.split(".");
+  const n = BigInt(a) * UNIT + BigInt(b.padEnd(7, "0"));
+  return n > 0n ? n : null;
 }
-const free = () => {
-  const f = s.snap.shares - s.snap.frozen - s.snap.pledged;
-  return f > 0n ? f : 0n;
+const free = () => max(s.snap.shares - s.snap.frozen - s.snap.pledged, 0n);
+const loanOf = (b) => s.snap?.[b].loan;
+const activeOf = (b) => loanOf(b)?.active[0];
+/** Seconds until a loan is due. Ledgers close every few seconds, so allow for that lag. */
+const leftOf = (b) => Number(loanOf(b).terms.due) + 7 - nowSec();
+const overdue = (b) => leftOf(b) <= 0;
+const clock = (n) => {
+  const p = (v) => String(v).padStart(2, "0");
+  return n > 3600 ? `${Math.floor(n / 3600)}:${p(Math.floor((n % 3600) / 60))}:${p(n % 60)}` : `${Math.floor(n / 60)}:${p(n % 60)}`;
 };
-/** Seconds until the loan is due. Ledgers close every few seconds, so allow for that lag. */
-const timeLeft = () => Number(s.snap.loan.terms.due) + 7 - nowSec();
-const overdue = () => timeLeft() <= 0;
-const active = () => s.snap?.loan?.active[0];
-const xlmPrice = () => (s.snap?.quote ? Number(s.snap.quote.cash_price) / 10 ** (s.snap.quote.cash_scale - 7) : null);
+const dueText = (b) => (overdue(b) ? t().overdue : t().dueIn(clock(leftOf(b))));
+/** Interest for the demo: 5 cents per $100. */
+const withFee = (v) => (v * 10005n) / 10000n;
+const price = (p, scale) => Number(p) / 10 ** scale;
+/** Dollar value of shares, and the loan's share of it. */
+function ltv(cash, shares) {
+  const q = s.snap.quote;
+  if (!q || !cash || !shares) return null;
+  return (Number(withFee(cash)) * price(q.cash_price, q.cash_scale)) / (Number(shares) * price(q.collateral_price, q.collateral_scale));
+}
 /** Shares that cover a debt plus the 1% penalty at today's prices. */
 function sharesFor(debt) {
   const q = s.snap.quote;
@@ -66,7 +84,6 @@ function sharesFor(debt) {
   const bottom = 10000n * q.collateral_price * 10n ** BigInt(q.cash_scale);
   return (top + bottom - 1n) / bottom;
 }
-const withFee = (v) => (v * 102n) / 100n;
 
 // ---- why something was refused, in plain words ----
 function reason(e) {
@@ -76,6 +93,7 @@ function reason(e) {
     [C.LOAN]: { 2: "terms", 3: "notDue", 7: "price", 8: "cover" },
     // The token uses one code both for "too few" and for "frozen".
     [C.TOKEN]: { 100: "balance", 300: "balance", 303: s.snap?.frozen > 0n ? "frozenShares" : "balance" },
+    [C.CASH]: { 100: "cash" },
   }[e.from]?.[e.code];
   return key ? [key] : ["other", e.code];
 }
@@ -83,8 +101,8 @@ function reason(e) {
 // ---- actions ----
 async function refresh() {
   if (!keys) return;
-  s.snap = await snapshot(keys.borrower.publicKey(), keys.lender.publicKey(), s.loanId);
-  if (s.loanId && !s.snap.loan) s.loanId = null;
+  s.snap = await snapshot(keys.borrower.publicKey(), { A: keys.A.publicKey(), B: keys.B.publicKey() }, s.loans);
+  for (const b of BANKS) if (s.loans[b] && !loanOf(b)) s.loans[b] = null;
 }
 function note(item) {
   s.log.unshift(item);
@@ -102,7 +120,7 @@ async function act(name, args, work) {
     note({ ev, args: evArgs, hash });
   } catch (e) {
     console.error(e);
-    note({ no: name, args, why: reason(e), refused: e instanceof Refused });
+    note({ no: name.split(" ")[0], args, why: reason(e), refused: e instanceof Refused });
   }
   try {
     await refresh();
@@ -112,80 +130,95 @@ async function act(name, args, work) {
   s.busy = null;
   save();
   render();
+  if (s.latest?.why?.[0] === "pledged") shake();
+  if (!keys) return;
+  // The wallet check below follows along, unless the visitor is looking at another wallet.
+  const mine = keys.borrower.publicKey();
+  if (s.latest?.ev === "ready") {
+    $("lookAddr").value = mine;
+    scrollTo(0, 0);
+  }
+  if ($("lookAddr").value === mine) look(mine, true);
 }
+// Bank names in the log follow the language switch, so they are stored as "@A".
+const at = (b) => `@${b}`;
 
 /** The made-up fund price goes stale after four days. Anyone may restamp it. */
 const freshPrice = (key) => send(key, C.NAV, "republish", { asset: { tag: "Stellar", values: [C.TOKEN] } });
 
 const start = () =>
   act("start", [], async () => {
-    const k = { borrower: newKey(), lender: newKey() };
-    await Promise.all([fund(k.borrower), fund(k.lender)]);
-    await Promise.all([
-      send(k.borrower, C.PLAY, "join", { account: k.borrower.publicKey(), with_shares: true }),
-      send(k.lender, C.PLAY, "join", { account: k.lender.publicKey(), with_shares: false }),
-    ]);
+    const k = { borrower: newKey(), A: newKey(), B: newKey() };
+    await Promise.all(Object.values(k).map(fund));
+    await Promise.all(Object.entries(k).map(([r, key]) =>
+      send(key, C.PLAY, "join", { account: key.publicKey(), borrower: r === "borrower" })));
     if (!(await read(C.LOAN, "get_quote", { collateral: C.TOKEN, cash: C.CASH }))) await freshPrice(k.borrower);
     keys = k;
-    s.secrets = { borrower: k.borrower.secret(), lender: k.lender.secret() };
-    s.tab = "lender";
+    s.secrets = Object.fromEntries(Object.entries(k).map(([r, key]) => [r, key.secret()]));
+    s.tab = "A";
     return { ev: "ready" };
   });
 
-const offer = (pledge, cash) =>
-  act("offer", [], async () => {
+const offer = (b, pledge, cash) =>
+  act(`offer ${b}`, [], async () => {
     const terms = {
-      lender: keys.lender.publicKey(), borrower: keys.borrower.publicKey(),
+      lender: keys[b].publicKey(), borrower: keys.borrower.publicKey(),
       cash: C.CASH, principal: cash, repay_amount: withFee(cash),
-      collateral: C.TOKEN, collateral_amount: pledge, due: BigInt(nowSec() + Number(s.form.due)),
+      collateral: C.TOKEN, collateral_amount: pledge, due: BigInt(nowSec() + Number(s.form[b].due)),
     };
-    const r = await send(keys.lender, C.LOAN, "offer", { terms });
-    s.loanId = r.result.toString();
+    const r = await send(keys[b], C.LOAN, "offer", { terms });
+    s.loans[b] = toHex(r.result);
     s.tab = "borrower";
-    return { hash: r.hash, ev: "offer", evArgs: [xlm(cash), fmt(pledge)] };
+    s.form[b] = { due: s.form[b].due };
+    return { hash: r.hash, ev: "offer", evArgs: [at(b), usd(cash), fmt(pledge)] };
   });
 
-const accept = () =>
-  act("accept", [], async () => {
+const accept = (b) =>
+  act(`accept ${b}`, [], async () => {
     if (!s.snap.quote) await freshPrice(keys.borrower);
-    const r = await send(keys.borrower, C.LOAN, "accept", { id: BigInt(s.loanId) });
+    const r = await send(keys.borrower, C.LOAN, "accept", { id: fromHex(s.loans[b]) });
     s.form.send = "";
-    return { hash: r.hash, ev: "accept", evArgs: [fmt(s.snap.loan.terms.collateral_amount)] };
+    return { hash: r.hash, ev: "accept", evArgs: [fmt(loanOf(b).terms.collateral_amount), at(b)] };
   });
 
-const repay = () =>
-  act("repay", [], async () => {
-    const n = s.snap.pledged;
-    const r = await send(keys.borrower, C.LOAN, "repay", { id: BigInt(s.loanId) });
-    return { hash: r.hash, ev: "repay", evArgs: [fmt(n)] };
+const repay = (b) =>
+  act(`repay ${b}`, [], async () => {
+    const n = lienOf(b)?.amount ?? 0n;
+    const r = await send(keys.borrower, C.LOAN, "repay", { id: fromHex(s.loans[b]) });
+    s.form.send = "";
+    return { hash: r.hash, ev: "repay", evArgs: [at(b), fmt(n)] };
   });
 
-const cancel = () =>
-  act("cancel", [], async () => {
-    const r = await send(keys.lender, C.LOAN, "cancel", { id: BigInt(s.loanId) });
-    return { hash: r.hash, ev: "cancel" };
+const cancel = (b) =>
+  act(`cancel ${b}`, [], async () => {
+    const r = await send(keys[b], C.LOAN, "cancel", { id: fromHex(s.loans[b]) });
+    return { hash: r.hash, ev: "cancel", evArgs: [at(b)] };
   });
 
-const claim = () =>
-  act("claim", [], async () => {
-    const before = s.snap.pledged;
-    const id = BigInt(s.loanId);
-    const r = await send(keys.lender, C.LOAN, "claim_default", { id });
+const claim = (b) =>
+  act(`claim ${b}`, [], async () => {
+    const before = lienOf(b).amount;
+    const id = fromHex(s.loans[b]);
+    if (!s.snap.quote) await freshPrice(keys[b]);
+    const r = await send(keys[b], C.LOAN, "claim_default", { id });
+    s.form.send = "";
     const open = await read(C.LOAN, "get_loan", { id });
     return open
-      ? { hash: r.hash, ev: "partial", evArgs: [fmt(r.result)] }
-      : { hash: r.hash, ev: "claim", evArgs: [fmt(r.result), fmt(before - r.result)] };
+      ? { hash: r.hash, ev: "partial", evArgs: [at(b), fmt(r.result)] }
+      : { hash: r.hash, ev: "claim", evArgs: [at(b), fmt(r.result), fmt(before - r.result)] };
   });
 
 const sendShares = (n) =>
   act("send", [fmt(n)], async () => {
     const r = await send(keys.borrower, C.TOKEN, "transfer", { from: keys.borrower.publicKey(), to: C.OTHER, amount: n });
+    s.form.send = "";
     return { hash: r.hash, ev: "send", evArgs: [fmt(n)] };
   });
 
 const freeze = (n) =>
   act("freeze", [], async () => {
     const r = await send(keys.borrower, C.PLAY, "set_freeze", { account: keys.borrower.publicKey(), amount: n });
+    s.form.send = "";
     return { hash: r.hash, ev: n ? "freeze" : "unfreeze", evArgs: [fmt(n)] };
   });
 
@@ -208,191 +241,288 @@ function startOver() {
   location.reload();
 }
 
-// ---- drawing ----
-function drawGrid(node, total, counts, label) {
-  const kinds = counts.flatMap(([kind, n]) => Array(n).fill(kind));
-  while (node.children.length < total) node.append(el("i", { className: "cell" }));
-  [...node.children].forEach((c, i) => (c.className = `cell ${kinds[i] ?? ""}`));
-  node.setAttribute("aria-label", label);
+const lienOf = (b) => s.snap?.liens.find((l) => l.secured_party === keys[b].publicKey());
+
+// ---- the certificate ----
+/** Fine line engraving like on a paper share certificate. */
+function rosette() {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "-100 -100 200 200");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("class", "rosette");
+  // Three woven bands: the same wave drawn many times, each a little further round.
+  const bands = [[82, 13, 16, 12], [52, 15, 12, 10], [22, 13, 8, 8]];
+  for (const [mid, swing, waves, lines] of bands) for (let k = 0; k < lines; k++) {
+    let d = "";
+    for (let i = 0; i <= 480; i++) {
+      const a = (i * Math.PI) / 240;
+      const r = mid + swing * Math.sin(waves * a + (k * 2 * Math.PI) / lines);
+      d += `${i ? "L" : "M"}${(r * Math.cos(a)).toFixed(2)} ${(r * Math.sin(a)).toFixed(2)}`;
+    }
+    const path = document.createElementNS(NS, "path");
+    path.setAttribute("d", `${d}Z`);
+    svg.append(path);
+  }
+  return svg;
 }
 
-function drawWallets() {
+/** Splits a wallet into 100 squares. A freeze sits on the free shares first, then on the youngest pledge. */
+function squares(v) {
+  const n = (u) => Math.round(Number(u) / Number(LOT));
+  const held = Math.min(100, n(v.shares));
+  const out = Array(100).fill("gone").fill("free", 0, held);
+  let i = 0;
+  for (const [b, amount] of v.pledges) for (let k = n(amount); k > 0 && i < held; k--) out[i++] = b;
+  for (let k = Math.min(held, n(v.frozen)), j = held - 1; k > 0; k--, j--) out[j] += " ice";
+  return out;
+}
+
+function drawCert(node, v, head) {
   const x = t();
-  const example = keys ? 0n : UNIT;
-  const v = s.snap ?? { shares: 100n * example, pledged: 60n * example, frozen: 0n, lenderShares: 0n, liens: [] };
-  const whole = (u) => Math.round(Number(u) / 1e7);
-  const free_ = v.shares - v.pledged - v.frozen > 0n ? v.shares - v.pledged - v.frozen : 0n;
-  const pledged = min(v.pledged, v.shares);
-  const rows = [["pledged", v.pledged], ["frozen", v.frozen], ["free", free_]].filter(([k, n]) => k !== "frozen" || n > 0n);
-  const cells = whole(v.shares);
-  const p = Math.min(whole(pledged), cells);
-  const f = Math.min(whole(v.frozen), cells);
-  // A freeze takes free shares first. What is left over sits on top of the pledge.
-  const both = Math.max(0, p + f - cells);
-  drawGrid($("grid"), 100, [["pledged", p - both], ["pledged iced", both], ["frozen", f - both], ["free", cells - p - f + both]], rows.map(([k, n]) => `${x[k]}: ${fmt(n)}`).join(", "));
-  $("legend").replaceChildren(...rows.map(([k, n]) => el("div", {}, el("i", { className: `cell ${k}` }), el("dt", {}, x[k]), el("dd", {}, fmt(n)))));
-  const gone = whole(v.lenderShares);
-  drawGrid($("gridL"), 40 * Math.max(1, Math.ceil(gone / 40)), [["free", gone]], x.shares(fmt(v.lenderShares)));
-  $("lenderText").textContent = x.shares(fmt(v.lenderShares)) + (s.snap ? `, ${xlm(v.lenderCash)}` : "");
-  $("addrB").textContent = keys ? `${short(keys.borrower.publicKey())}${s.snap ? `, ${xlm(v.cash)}` : ""}` : x.example;
-  $("addrL").textContent = keys ? short(keys.lender.publicKey()) : x.example;
-
-  const lender = keys ? short(keys.lender.publicKey()) : "GBAP…TNBJ";
-  const liens = s.snap ? v.liens.map((l) => [x.shares(fmt(l.amount)), x.until(lender, time(l.enforceable_after))]) : keys ? [] : [[x.shares("60"), lender]];
-  const row = (...c) => el("tr", {}, ...c.map((y) => el("td", {}, y)));
-  $("records").replaceChildren(
-    row(x.recToken, x.shares(fmt(v.frozen)), v.frozen > 0n ? x.recTokenWho : "–"),
-    ...(liens.length ? liens.map(([a, b]) => row(x.recReg, a, b)) : [row(x.recReg, x.shares("0"), x.recNone)]),
-  );
+  if (!node.firstChild) {
+    node.append(rosette(), el("header", {}, el("h2"), el("span", { className: "who" })), el("p", { className: "total" }),
+      el("div", { className: "sheet", role: "img" }, ...Array.from({ length: 100 }, (_, i) => el("i", { style: `--i:${i}` }))), el("dl"));
+  }
+  node.querySelector("h2").textContent = x.fund;
+  node.querySelector(".who").textContent = head;
+  node.querySelector(".total").replaceChildren(el("strong", {}, fmt(v.shares)), ` ${x.sharesWord}`);
+  const kinds = squares(v);
+  const sheet = node.querySelector(".sheet");
+  [...sheet.children].forEach((c, i) => {
+    c.className = kinds[i];
+    c.textContent = x.mark[kinds[i][0]] ?? "";
+  });
+  const pledged = v.pledges.reduce((a, [, n]) => a + n, 0n);
+  const gone = max(FULL - v.shares, 0n);
+  const rows = [...v.pledges.map(([b, n]) => [b, x[b], n]), ["free", x.free, max(v.shares - v.frozen - pledged, 0n)], ["ice", x.frozen, v.frozen], ["gone", x.sent, gone]]
+    .filter(([k, , n]) => n > 0n || k === "free");
+  sheet.setAttribute("aria-label", rows.map(([, name, n]) => `${name} ${fmt(n)}`).join(", "));
+  node.querySelector("dl").replaceChildren(...rows.map(([k, name, n]) => el("div", {}, el("dt", {}, el("i", { className: k }), name), el("dd", {}, fmt(n)))));
 }
 
-/** One log line. Reasons are kept as keys, so they follow the language switch. */
+function shake() {
+  const sheet = $("cert").querySelector(".sheet");
+  sheet.classList.remove("hold");
+  void sheet.offsetWidth;
+  sheet.classList.add("hold");
+}
+
+function drawWallet() {
+  const x = t();
+  document.body.classList.toggle("intro", !keys);
+  $("app").hidden = !keys;
+  drawCert($("heroCert"), { shares: FULL, frozen: 0n, pledges: [["A", 60n * LOT], ["B", 25n * LOT]] }, x.example);
+  if (!keys) return;
+  const v = s.snap ?? { shares: 0n, frozen: 0n, pledged: 0n };
+  const pledges = s.snap ? BANKS.map((b) => [b, lienOf(b)]).filter(([, l]) => l).sort((a, b) => Number(a[1].pledged_at - b[1].pledged_at)).map(([b, l]) => [b, l.amount]) : [];
+  drawCert($("cert"), { ...v, pledges }, `${x.you} ${short(keys.borrower.publicKey())}${s.snap ? `, ${x.cash(usd(v.cash))}` : ""}`);
+  $("banks").replaceChildren(...(s.snap ? BANKS.map(bankCard) : []));
+  $("tokenKnows").textContent = s.snap ? x.tokenKnows(fmt(v.frozen)) : "";
+}
+
+function bankCard(b) {
+  const x = t(), lien = lienOf(b), a = activeOf(b), bank = s.snap[b];
+  const state = lien
+    ? [el("strong", {}, x.shares(fmt(lien.amount))), el("span", {}, `${x.owes(usd(a?.debt ?? 0n))}, `, el("span", { className: "count", "data-bank": b }, a ? dueText(b) : ""))]
+    : [el("strong", { className: "dim" }, loanOf(b) ? x.offered : x.noClaim), el("span", {}, bank.shares > 0n ? x.holds(fmt(bank.shares)) : x.cash(usd(bank.cash)))];
+  return el("section", { className: `bank ${b}${lien ? " on" : ""}` }, el("h3", {}, el("i", { className: b }, x.mark[b]), x[b]), ...state);
+}
+
+// ---- the panel ----
+const say = (v, args) => {
+  const words = args.map((a) => (typeof a === "string" && a[0] === "@" ? t()[a[1]] : a));
+  return typeof v === "function" ? v(...words) : v;
+};
+/** One result. Reasons are kept as keys, so they follow the language switch. */
 function entry(e, tag) {
   const x = t();
-  const say = (v, args) => (typeof v === "function" ? v(...args) : v);
   if (e.ev)
-    return el(tag, {}, el("strong", {}, say(x.ev[e.ev], e.args)), e.hash ? el("small", {}, link(`${EXPLORER}/tx/${e.hash}`, x.viewTx)) : null);
-  return el(tag, { className: "no" }, el("strong", {}, say(x.no[e.no], e.args)), el("small", {}, `${say(x.why[e.why[0]], [e.why[1]])}${e.refused ? ` ${x.notSent}` : ""}`));
-}
-
-function drawLog() {
-  $("log").replaceChildren(...(s.log.length ? s.log.map((e) => entry(e, "li")) : [el("li", {}, el("small", {}, t().logEmpty))]));
+    return el(tag, { className: "yes" }, el("strong", {}, say(x.ev[e.ev], e.args)), e.hash ? link(`${EXPLORER}/tx/${e.hash}`, x.viewTx) : null);
+  return el(tag, { className: "no" }, el("strong", {}, say(x.no[e.no], e.args)), el("span", {}, `${say(x.why[e.why[0]], [e.why[1]])}${e.refused ? `${s.lang === "zh" ? "" : " "}${x.notSent}` : ""}`));
 }
 
 const button = (name, text, onclick, second) =>
-  el("button", { type: "button", className: second ? "btn second" : "btn", disabled: !!s.busy, onclick }, s.busy === name ? t().busy : text);
-function input(name, label, attrs = {}) {
-  const i = el("input", { id: `f-${name}`, inputMode: "decimal", autocomplete: "off", value: s.form[name], ...attrs, oninput: (e) => { s.form[name] = e.target.value; e.target.setCustomValidity(""); attrs.changed?.(); } });
-  return el("label", {}, label, i);
+  el("button", { type: "button", id: `do-${name.replace(" ", "-")}`, className: second ? "btn second" : "btn", disabled: !!s.busy, onclick }, s.busy === name ? t().busy : text);
+const plain = (text, onclick) => el("button", { type: "button", className: "plain", disabled: !!s.busy, onclick }, text);
+function field(id, label, box, name, changed) {
+  const tidy = (e) => {
+    const v = units(e.target.value);
+    if (v) e.target.value = box[name] = (Number(v) / 1e7).toLocaleString("en-US", { maximumFractionDigits: 7 });
+  };
+  return el("label", { htmlFor: `f-${id}` }, label, el("input", { id: `f-${id}`, inputMode: "decimal", autocomplete: "off", value: box[name],
+    onchange: tidy, oninput: (e) => { box[name] = e.target.value; e.target.setCustomValidity(""); changed?.(); } }));
 }
 /** Reads an amount field, or points at it if it is not a usable number. */
-function amount(name) {
-  const v = units(s.form[name]);
+function amount(id) {
+  const i = $(`f-${id}`), v = units(i.value);
   if (v === null) {
-    const i = $(`f-${name}`);
     i.setCustomValidity(t().badNumber);
     i.reportValidity();
   }
   return v;
 }
-const stack = (...k) => el("div", { className: "stack" }, ...k);
+const block = (title, ...k) => el("div", { className: "block" }, title ? el("h2", {}, title) : null, ...k);
+const p = (text, cls = "") => el("p", { className: cls }, text);
 const go = (tab) => { s.tab = tab; s.latest = null; save(); render(); $(`tab-${tab}`).focus(); };
-const p = (...k) => el("p", {}, ...k);
 
-function hint() {
-  const h = t().hint;
-  const loan = s.snap.loan;
-  const b = s.tab === "borrower";
-  if (s.tab === "issuer") return h.freeze;
-  if (!loan) return b ? h.goLender : h.offer;
-  if (!active() && overdue()) return h.expired;
-  if (!active()) return b ? h.accept : h.goAccept;
-  if (overdue()) return b ? h.goClaim : h.claim;
-  const tried = s.log.some((e) => e.no === "send");
-  return tried ? h.repay : b ? h.over(fmt(free() + UNIT)) : h.goBorrower;
+/** The one thing worth doing next, and who does it. */
+function next() {
+  if (s.snap.shares === 0n) return null;
+  const open = BANKS.filter(loanOf), late = open.filter((b) => activeOf(b) && overdue(b));
+  if (late.length) return ["claim", late[0]];
+  if (open.some((b) => !activeOf(b) && !overdue(b))) return ["accept", "borrower"];
+  if (!open.length) return s.log.some((e) => e.ev === "accept") ? null : ["offer", "A"];
+  if (!s.log.some((e) => e.no === "send")) return ["try", "borrower"];
+  if (open.length < 2 && !loanOf("B") && !s.log.some((e) => e.args?.includes("@B")) && free() >= LOT) return ["second", "B"];
+  return ["settle", "borrower"];
 }
 
 function borrowerPanel() {
-  const x = t(), loan = s.snap.loan, out = [];
-  if (!loan) out.push(stack(p(x.noOffer), el("button", { type: "button", className: "link", onclick: () => go("lender") }, x.toLender)));
-  else if (!active() && overdue()) out.push(stack(p(x.expired), el("button", { type: "button", className: "link", onclick: () => go("lender") }, x.toLender)));
-  else if (!active())
-    out.push(stack(p(el("strong", {}, x.offerP(xlm(loan.terms.principal), fmt(loan.terms.collateral_amount))), " ", x.repayBy(xlm(loan.terms.repay_amount), time(loan.terms.due))), button("accept", x.accept(fmt(loan.terms.collateral_amount)), accept)));
-  else
-    out.push(stack(p(el("strong", {}, x.owe(xlm(active().debt))), " ", el("span", { className: "count" })), button("repay", x.repay(xlm(active().debt)), repay)));
-  if (!s.form.send) s.form.send = fmt(active() ? free() + UNIT : min(free(), 5n * UNIT)).replace(/,/g, "");
-  out.push(stack(el("h2", {}, x.sendT), p(x.sendP(fmt(free()))), el("div", { className: "fields" }, input("send", x.sendN)),
-    button("send", x.sendB, () => { const n = amount("send"); if (n) sendShares(n); }, true)));
+  const x = t(), out = [];
+  for (const b of BANKS) {
+    const loan = loanOf(b);
+    if (!loan) continue;
+    if (activeOf(b)) out.push(block(null, button(`repay ${b}`, x.repay(usd(activeOf(b).debt), x[b]), () => repay(b), true)));
+    else if (!overdue(b))
+      out.push(block(x.offerT(x[b]), p(x.offerP(usd(loan.terms.principal), usd(loan.terms.repay_amount))), button(`accept ${b}`, x.accept(fmt(loan.terms.collateral_amount)), () => accept(b))));
+  }
+  if (!out.length) out.push(block(null, p(x.noOffer)));
+  if (s.snap.shares > 0n) {
+    // With a pledge in place, suggest one lot more than is free: that is the point of the demo.
+    if (!s.form.send) s.form.send = fmt(s.snap.pledged > 0n ? min(free() + LOT, s.snap.shares) : 5n * LOT);
+    out.push(block(x.sendT, el("div", { className: "row" }, field("send", x.sendN, s.form, "send"),
+      button("send", x.sendB, () => { const n = amount("send"); if (n) sendShares(n); }, BANKS.some((b) => loanOf(b) && !activeOf(b)))), p(x.sendFree(fmt(free())), "fine")));
+  }
   return out;
 }
 
-function lenderPanel() {
-  const x = t(), loan = s.snap.loan;
+function bankPanel(b) {
+  const x = t(), loan = loanOf(b), f = s.form[b];
   if (!loan) {
-    const price = xlmPrice();
-    const most = Number(free()) / 1e7;
-    if (Number(s.form.pledge) > most && most >= 1) Object.assign(s.form, { pledge: String(Math.floor(most)), cash: "" });
-    // Suggest a loan worth about 80% of the pledge.
-    if (!s.form.cash) s.form.cash = String(price ? Math.max(1, Math.floor((Number(s.form.pledge) * 0.8) / price / 1.02 / 10) * 10) : 100);
-    const cost = p();
+    const room = free();
+    if (room < UNIT) return [block(x.lendT, p(x.noFree))];
+    if (!f.pledge) {
+      const want = min((b === "A" ? 60n : 25n) * LOT, room);
+      f.pledge = fmt(want - (want % UNIT));
+      f.cash = fmt(b === "A" && want === 60n * LOT ? 500_000n * UNIT : b === "B" && want === 25n * LOT ? 200_000n * UNIT : max((want * 8n) / 10n, UNIT));
+    }
+    const meter = el("div", { className: "meter" }, el("i"));
+    const ratio = p("", "fine");
+    const go_ = button(`offer ${b}`, "", () => { const c = amount(`cash-${b}`), a = c && amount(`pledge-${b}`); if (a && c) offer(b, a, c); });
     const update = () => {
-      const c = units(s.form.cash);
-      cost.textContent = c && price ? x.offerCost(xlm(withFee(c)), `$${((Number(withFee(c)) / 1e7) * price).toFixed(2)}`) : "";
+      const c = units(f.cash), r = ltv(c, units(f.pledge));
+      if (s.busy !== `offer ${b}`) go_.textContent = x.lendB(c ? usd(c) : "$–");
+      ratio.textContent = r ? x.ltv(`${(r * 100).toFixed(1)}%`, "90%") : "";
+      meter.firstChild.style.width = `${Math.min(100, (r ?? 0) * 100)}%`;
+      meter.classList.toggle("bad", (r ?? 0) > 0.9);
     };
     update();
-    const due = el("select", { onchange: (e) => (s.form.due = e.target.value) }, new Option(x.min, "120"), new Option(x.day, "86400"));
-    due.value = s.form.due;
-    return [stack(el("div", { className: "fields" }, input("pledge", x.fPledge), input("cash", x.fCash, { changed: update }), el("label", {}, x.fDue, due)), cost,
-      button("offer", x.offerB, () => { const a = amount("pledge"), c = a && amount("cash"); if (a && c) offer(a, c); }))];
+    const due = el("select", { id: `f-due-${b}`, onchange: (e) => (f.due = e.target.value) }, new Option(x.min, "120"), new Option(x.day, "86400"));
+    due.value = f.due;
+    if (s.busy === `offer ${b}`) go_.textContent = x.busy;
+    return [block(x.lendT, el("div", { className: "fields" }, field(`cash-${b}`, `${x.lend} ($)`, f, "cash", update), field(`pledge-${b}`, x.against, f, "pledge", update), el("label", { htmlFor: `f-due-${b}` }, x.due, due)), meter, ratio, go_)];
   }
-  if (!active()) return [stack(p(overdue() ? x.expired : x.waiting), button("cancel", x.cancel, cancel, true))];
-  const need = sharesFor(active().debt);
-  const got = need && min(need, s.snap.pledged);
-  return [stack(p(el("strong", {}, xlm(active().debt)), " ", el("span", { className: "count" })), got ? p(x.claimP(fmt(got), fmt(s.snap.pledged - got))) : null, button("claim", x.claim, claim))];
+  if (!activeOf(b)) return [block(overdue(b) ? null : x.waitT, overdue(b) ? p(x.expired) : null, button(`cancel ${b}`, x.cancel, () => cancel(b), true))];
+  const need = sharesFor(activeOf(b).debt), lien = lienOf(b);
+  const got = need && lien && min(need, lien.amount);
+  return [block(overdue(b) ? x.overdueT : x.claimT, el("p", { className: "big" }, usd(activeOf(b).debt), " ", el("span", { className: "count", "data-bank": b }, dueText(b))),
+    button(`claim ${b}`, x.claim, () => claim(b), !overdue(b)), got ? p(x.claimP(fmt(got), fmt(lien.amount - got)), "fine") : null)];
 }
 
 function issuerPanel() {
   const x = t();
-  return [stack(el("h2", {}, x.freezeT), p(x.freezeP), el("div", { className: "fields" }, input("freeze", x.freezeN)),
-    button("freeze", x.freezeB, () => { const n = amount("freeze"); if (n) freeze(n); }),
-    s.snap.frozen > 0n ? el("button", { type: "button", className: "link", disabled: !!s.busy, onclick: () => freeze(0n) }, x.unfreeze) : null)];
+  return [block(x.freezeT, el("div", { className: "row" }, field("freeze", x.freezeN, s.form, "freeze"),
+    button("freeze", x.freezeB, () => { const n = amount("freeze"); if (n) freeze(n); })), p(x.freezeP, "fine"),
+    s.snap.frozen > 0n ? plain(x.unfreeze, () => freeze(0n)) : null)];
 }
 
 function drawPanel() {
   const x = t(), panel = $("panel");
-  const focused = document.activeElement?.id;
-  if (!s.snap && keys) {
-    const again = el("button", { type: "button", className: "btn", disabled: !!s.busy, onclick: load }, s.busy ? x.loading : x.retry);
-    panel.replaceChildren(stack(el("h2", {}, x.loadingT), again), stack(el("button", { type: "button", className: "link", onclick: startOver }, x.over)));
-    return;
-  }
+  $("start").disabled = !!s.busy;
+  $("start").textContent = s.busy === "start" ? x.starting : x.start;
+  const failed = !keys && s.latest?.no;
+  $("startNote").textContent = failed ? say(x.why[s.latest.why[0]], [s.latest.why[1]]) : x.startNote;
+  if (!keys) return;
   if (!s.snap) {
-    panel.replaceChildren(stack(el("h2", {}, x.startT), p(x.startP),
-      el("button", { type: "button", id: "start", className: "btn", disabled: !!s.busy, onclick: start }, s.busy ? x.starting : x.start)));
+    panel.replaceChildren(block(null, el("button", { type: "button", className: "btn", disabled: !!s.busy, onclick: load }, s.busy ? x.loading : x.retry), plain(x.over, startOver)));
     return;
   }
-  const order = ["borrower", "lender", "issuer"];
+  const focused = document.activeElement?.id;
+  const order = ["borrower", "A", "B", "issuer"];
+  const todo = next();
   const tabs = el("div", { className: "tabs", role: "tablist" }, ...order.map((r, i) =>
-    el("button", { type: "button", id: `tab-${r}`, role: "tab", "aria-selected": String(s.tab === r), "aria-controls": "role", tabIndex: s.tab === r ? 0 : -1, onclick: () => go(r),
-      onkeydown: (e) => { const d = { ArrowRight: 1, ArrowLeft: 2 }[e.key]; if (d) go(order[(i + d) % 3]); } }, x.roles[r])));
-  const body = { borrower: borrowerPanel, lender: lenderPanel, issuer: issuerPanel }[s.tab]();
-  // The newest result sits next to the button that caused it, not only in the log.
-  panel.replaceChildren(tabs, el("div", { id: "role", role: "tabpanel", "aria-labelledby": `tab-${s.tab}` }, s.latest ? el("div", { className: "latest" }, entry(s.latest, "div")) : null, el("p", { className: "hint" }, hint()), ...body),
-    stack(el("button", { type: "button", className: "link", disabled: !!s.busy, onclick: startOver }, x.over)));
+    el("button", { type: "button", id: `tab-${r}`, role: "tab", className: todo?.[1] === r && s.tab !== r ? "todo" : "", "aria-selected": String(s.tab === r), "aria-controls": "role", tabIndex: s.tab === r ? 0 : -1, onclick: () => go(r),
+      onkeydown: (e) => { const d = { ArrowRight: 1, ArrowLeft: 3 }[e.key]; if (d) go(order[(i + d) % 4]); } }, x.roles[r])));
+  const body = s.tab === "borrower" ? borrowerPanel() : s.tab === "issuer" ? issuerPanel() : bankPanel(s.tab);
+  const tip = todo && el("p", { className: "next" }, x.next[todo[0]], " ", s.tab !== todo[1] ? plain(x.next.go(x.roles[todo[1]]), () => go(todo[1])) : null);
+  panel.replaceChildren(tabs, el("div", { id: "role", role: "tabpanel", "aria-labelledby": `tab-${s.tab}` },
+    s.latest ? el("div", { className: "latest" }, entry(s.latest, "div")) : null, tip, ...body), el("div", { className: "end" }, plain(x.over, startOver)));
   if (focused) $(focused)?.focus();
-  tick();
+  $("log").replaceChildren(...(s.log.length ? s.log.map((e) => entry(e, "li")) : [el("li", {}, x.logEmpty)]));
 }
 
-let wasDue = false;
+let wasDue = "";
 function tick() {
-  const loan = s.snap?.loan;
-  if (!loan) return;
-  const left = timeLeft();
-  const hms = left > 3600 ? `${Math.floor(left / 3600)}:${String(Math.floor((left % 3600) / 60)).padStart(2, "0")}:${String(left % 60).padStart(2, "0")}` : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
-  document.querySelectorAll(".count").forEach((n) => (n.textContent = left > 0 ? t().dueIn(hms) : t().overdue));
-  const due = left <= 0;
-  if (due !== wasDue) {
+  if (!s.snap) return;
+  document.querySelectorAll(".count").forEach((n) => { if (loanOf(n.dataset.bank)) n.textContent = dueText(n.dataset.bank); });
+  const due = BANKS.filter((b) => loanOf(b) && overdue(b)).join("");
+  // Do not redraw under someone who is typing.
+  if (due !== wasDue && !s.busy && document.activeElement?.tagName !== "INPUT") {
     wasDue = due;
-    if (!s.busy) drawPanel();
+    render();
   }
 }
 
+// ---- look up any wallet ----
+async function look(address, quiet) {
+  if (!validAddress(address)) return drawLook({ say: "lookBad" });
+  if (!quiet) drawLook({ say: "looking" });
+  try {
+    const [w, on] = await Promise.all([wallet(address), isProtected()]);
+    drawLook({ w, on, address });
+  } catch (e) {
+    console.error(e);
+    drawLook({ say: "lookFail" });
+  }
+}
+function drawLook(r = s.look) {
+  s.look = r;
+  const x = t(), y = x.looks, out = $("lookOut");
+  if (!r) return out.replaceChildren();
+  if (r.say) return out.replaceChildren(p(x[r.say]));
+  const { w, on } = r;
+  const name = (a) => BANKS.find((b) => keys?.[b].publicKey() === a);
+  const left = max(w.shares - w.frozen - w.pledged, 0n);
+  const kind = (l, i) => name(l.secured_party) ?? BANKS[i % 2];
+  const part = (cls, n) => el("i", { className: cls, style: `flex-grow:${Number(n) / 1e7}` });
+  out.replaceChildren(
+    el("p", { className: "who" }, link(`${EXPLORER}/contract/${C.REG}`, short(r.address))),
+    w.shares === 0n && !w.liens.length ? p(y.empty) : el("div", {},
+      el("div", { className: "figures" }, el("div", {}, y.total, el("strong", {}, fmt(w.shares))), el("div", {}, y.free, el("strong", {}, fmt(left)))),
+      el("div", { className: "bar", "aria-hidden": "true" }, ...w.liens.map((l, i) => part(kind(l, i), l.amount)), part("ice", w.frozen), part("free", left)),
+      w.liens.length ? el("ul", { className: "liens" }, ...w.liens.map((l, i) => el("li", {}, el("i", { className: kind(l, i) }), el("span", {}, name(l.secured_party) ? x[name(l.secured_party)] : short(l.secured_party)), el("strong", {}, fmt(l.amount)), el("small", {}, y.until(time(l.enforceable_after)))))) : p(y.none)),
+    el("ul", { className: "checks" }, el("li", { className: on ? "ok" : "bad" }, on ? y.on : y.off), el("li", { className: "warn" }, y.force)));
+}
+$("look").addEventListener("submit", (e) => { e.preventDefault(); look($("lookAddr").value.trim()); });
+
+// ---- page ----
 function drawStatic() {
   const x = t();
   document.documentElement.lang = s.lang === "zh" ? "zh-Hant" : "en";
   document.querySelectorAll("[data-t]").forEach((n) => (n.textContent = x[n.dataset.t]));
   $("lang").textContent = x.other;
-  $("how").replaceChildren(...x.how.map((v) => el("li", {}, v)));
+  $("steps").replaceChildren(...x.steps.map(([a, b], i) => el("div", {}, el("div", { className: `pic pic${i}`, "aria-hidden": "true" }, ...Array.from({ length: 10 }, () => el("i"))), el("h2", {}, a), el("p", {}, b))));
   $("limits").replaceChildren(...x.limits.map((v) => el("li", {}, v)));
   $("contracts").replaceChildren(...Object.entries(x.names).map(([k, v]) => el("li", {}, link(`${EXPLORER}/contract/${C[k]}`, v))));
+  drawLook();
 }
-
 function render() {
-  drawWallets();
-  drawLog();
+  drawWallet();
   drawPanel();
 }
 
+$("start").addEventListener("click", start);
 $("lang").addEventListener("click", () => {
   s.lang = s.lang === "zh" ? "en" : "zh";
   localStorage.setItem("lienhold-lang", s.lang);
@@ -401,5 +531,7 @@ $("lang").addEventListener("click", () => {
 });
 setInterval(tick, 1000);
 drawStatic();
+$("lookAddr").value = keys ? keys.borrower.publicKey() : C.OTHER;
+look($("lookAddr").value);
 if (keys) load();
 else render();
