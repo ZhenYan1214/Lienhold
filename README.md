@@ -6,22 +6,30 @@ Lienhold is a pledge registry for regulated tokens on Stellar. It plugs into
 OpenZeppelin's RWA token (SEP-57) as a compliance module. It records **which lender** a
 pledge is for and **how much** is pledged. The pledged part cannot move. The rest can.
 
+**[Try the live demo](https://zhenyan1214.github.io/Lienhold/)** (no wallet, about two minutes) ·
+**[See the proof](https://zhenyan1214.github.io/Lienhold/proof.html)** (read from testnet as you open it)
+
+![One wallet, 1,000,000 shares. 600,000 are pledged to Bank A, 250,000 to Bank B, and sending 160,000 is refused because only 150,000 are free](docs/demo.jpg)
+
 Testnet prototype, not audited. The fund, its price and the dollars are test assets.
 
-## See it work
+## Check it yourself
 
-| | |
-| --- | --- |
-| **In the browser** | Run `python -m http.server 4173 --bind 127.0.0.1 --directory web`, open http://localhost:4173 and press *Try the live demo*. No wallet or sign-up. Lend as Bank A, accept, then try to send one lot more than is free |
-| **Proof page** | Same server, http://localhost:4173/proof.html. It checks every claim below against testnet while you watch |
-| **On a token we did not write** | [`deployments/wizard-run.txt`](deployments/wizard-run.txt): Lienhold installed on a token made by OpenZeppelin's [RWA Wizard](https://github.com/OpenZeppelin/rwa-wizard), with its code unchanged |
-| **Full loan story, with transaction hashes** | [`deployments/testnet-run.txt`](deployments/testnet-run.txt): borrow, refuse, repay, default |
-| **Tests** | `cargo test`: 42 tests, 8 of them play 25 random games each |
+1. **[Open the demo](https://zhenyan1214.github.io/Lienhold/)** and press *Try the live
+   demo*. Offer a loan as Bank A, accept it, then send one lot more than is free.
+2. **[Open the proof page](https://zhenyan1214.github.io/Lienhold/proof.html).** It asks
+   testnet about each claim, and tries a forbidden transfer on a real wallet.
+3. **Read the logs.** [`wizard-run.txt`](deployments/wizard-run.txt) installs Lienhold on
+   a token made by OpenZeppelin's [RWA Wizard](https://github.com/OpenZeppelin/rwa-wizard),
+   with its code unchanged. [`testnet-run.txt`](deployments/testnet-run.txt) is the full
+   loan story. Both list transaction hashes.
+4. **Run the tests:** `cargo test` (42 tests; 8 of them play 25 random games each).
 
 ## The problem
 
-A treasurer holds $1,000,000 of a tokenized Treasury fund and needs $500,000 until
-tomorrow. Two banks would lend. Today the choices on chain are poor:
+It is Friday evening. A treasurer holds $1,000,000 of a tokenized Treasury fund and must
+pay $500,000 before Monday, but the fund redeems on business days. Two banks would lend.
+Today the choices on chain are poor:
 
 - **Move the shares to the lender or a vault.** The holder of record changes, and a
   regulated issuer must approve every vault.
@@ -41,6 +49,10 @@ Lienhold adds it.
   [putting assets to work](https://stellar.org/blog/foundation-news/stellar-2026-year-in-review).
   Its first example is a tokenized fund share posted as collateral, and it says someone
   still has to build those applications.
+- The need shows up after hours. Spiko said more than 40% of its instant redemptions happen
+  in the evening, at night or on weekends, and State Street Investment Management said
+  pledging fund shares means managers need not sell into a stressed market
+  ([Meridian 2026 briefing](https://stellar.org/blog/foundation-news/meridian-2026-institutional-briefing)).
 - Real-world assets on Stellar passed $6 billion on 17 December 2026 (same post). In
   October, RedStone counted [about 0.1% of them backing a
   loan](https://www.redstone.finance/research/next-phase-rwa-stellar-2026/), and named
@@ -65,13 +77,22 @@ holder signs a pledge ──► pledge-registry ◄── token asks before ever
 4. **Anyone can check a wallet** with `liens_of`, `pledged` and `coverage`, the way a
    bank runs a lien search.
 
-| | Move to a vault | Issuer freeze | Lienhold |
-| --- | --- | --- | --- |
-| Shares stay in the holder's wallet | No | Yes | Yes |
-| Says which lender it is for | Vault's own books | No | Yes |
-| Several lenders on one wallet | Vault's own rules | One mixed number | Yes, oldest is paid first |
-| Lender can collect without the issuer | Yes | No | Yes |
-| Issuer must approve | Every vault | Every freeze | The module, once |
+| | Move to a vault | Move to a special account | Issuer freeze | Lienhold |
+| --- | --- | --- | --- | --- |
+| Shares stay in the wallet the holder already uses | No | No | Yes | Yes |
+| Anyone can see which lender it is for | Vault's own books | Account's own rules | No | Yes |
+| Several lenders on one wallet | Vault's own rules | Usually one | One mixed number | Yes, oldest is paid first |
+| Lender can collect without the issuer | Yes | Yes | No | Yes |
+| Issuer must approve | Every vault | Every account | Every freeze | The module, once |
+
+### Who uses it
+
+| Who | Gets | Does |
+| --- | --- | --- |
+| Fund issuer | A share its investors can borrow against, with every issuer control still in place | Adds one module |
+| Holder | Cash without selling or moving shares | Signs one pledge |
+| Lender | A public claim nobody can pledge twice, and a way to collect | Checks the wallet, then lends |
+| Lending app | The lock and the default path ready-made | Calls `pledge`, `release` and `enforce` |
 
 ## What is in the repo
 
@@ -116,6 +137,12 @@ an **agent** (who may release or enforce: the bank itself, or a contract such as
   depends on the fund's terms and the law that applies.
 - No issuer or lender has reviewed this yet.
 
+## Next
+
+- Offer the module to OpenZeppelin's library, next to its other compliance modules.
+- Ask one issuer and one lender to review the rules before anything else is built.
+- Margin calls, then an audit.
+
 ## Run it yourself
 
 ```sh
@@ -123,6 +150,7 @@ cargo test
 ./scripts/deploy.sh    # throwaway testnet keys in the Stellar CLI keystore; writes web/config.js
 ./scripts/setup.sh     # what the issuer does once
 ./scripts/demo.sh      # borrow, repay and default on testnet
+python -m http.server 4173 --bind 127.0.0.1 --directory web   # the page, at localhost:4173
 ./scripts/sample.sh    # leaves two open pledges for the web page's wallet check
 python scripts/proof.py  # refreshes the proof page from the run logs
 ```
