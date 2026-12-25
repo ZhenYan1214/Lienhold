@@ -63,9 +63,9 @@ i.A.ice { background: repeating-linear-gradient(135deg, var(--ice) 0 3px, var(--
 .app { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 1.5rem; align-items: start; padding-block: 1.75rem 3rem; }
 .left, .right { display: grid; gap: 1.25rem; }
 .banks { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
-.bank { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 1rem 1.2rem; display: grid; gap: .1rem; font-size: .95rem; color: var(--soft); }
+.bank { align-content: start; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 1rem 1.2rem; display: grid; gap: .1rem; font-size: .95rem; color: var(--soft); }
 .bank h3 { display: flex; align-items: center; gap: .5rem; color: var(--ink); margin-bottom: .35rem; } .bank h3 i { width: 22px; height: 22px; font-size: .75rem; }
-.bank strong { font-size: 1.3rem; font-weight: 600; color: var(--ink); letter-spacing: -.01em; } .bank .dim { color: var(--soft); font-weight: 500; }
+.bank strong { font-size: 1.3rem; font-weight: 600; color: var(--ink); letter-spacing: -.01em; } .bank .meter { margin: .55rem 0 .3rem; } .bank .dim { color: var(--soft); font-weight: 500; }
 .left > .fine { padding-inline: .2rem; }
 
 .panel, .activity { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 1.4rem; }
@@ -84,7 +84,7 @@ label { display: grid; gap: .3rem; font-size: .92rem; font-weight: 500; }
 .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .7rem; align-items: end; }
 input, select { font: inherit; font-size: 1.05rem; width: 100%; min-height: 48px; padding: .5rem .8rem; border: 1px solid #a3aeb6; border-radius: 8px; background: #fff; color: inherit; }
 .meter { height: 8px; border-radius: 4px; background: #e2e6e2; position: relative; overflow: hidden; } .meter i { display: block; height: 100%; background: var(--good); transition: width .3s; } .meter.bad i { background: var(--bad); }
-.meter::after { content: ""; position: absolute; left: 90%; top: 0; bottom: 0; width: 2px; background: var(--ink); }
+.meter::after { content: ""; position: absolute; left: var(--at, 90%); top: 0; bottom: 0; width: 2px; background: var(--ink); }
 .end { margin-top: 1rem; font-size: .92rem; color: var(--soft); }
 .activity ol { max-height: 17rem; overflow: auto; margin-top: .4rem; } .activity li { padding: .65rem 0; border-top: 1px solid var(--line); } .activity li:first-child { border: 0; } .activity li:not([class]) { color: var(--soft); }
 

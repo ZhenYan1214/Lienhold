@@ -48,6 +48,7 @@ pub enum PledgeError {
     EnforcerNotSet = 10,
     OwnerFrozen = 11,
     InvalidParty = 12,
+    NoEarlyEnforcement = 13,
 }
 
 #[contracttype]
@@ -74,6 +75,7 @@ pub struct Pledged {
     pub lien_id: BytesN<32>,
     pub amount: i128,
     pub enforceable_after: u64,
+    pub notice: u64,
 }
 
 #[contractevent]
@@ -88,6 +90,20 @@ pub struct Enforced {
     #[topic]
     pub lien_id: BytesN<32>,
     pub amount: i128,
+}
+
+/// The agent wants to enforce early. The owner has until `early_after` to react.
+#[contractevent]
+pub struct NoticeGiven {
+    #[topic]
+    pub lien_id: BytesN<32>,
+    pub early_after: u64,
+}
+
+#[contractevent]
+pub struct NoticeWithdrawn {
+    #[topic]
+    pub lien_id: BytesN<32>,
 }
 
 /// The issuer force-moved tokens that were pledged. Lenders should watch this.
@@ -135,6 +151,9 @@ impl PledgeRegistry {
     /// The same signature lets the enforcer spend what is pledged, so a default can be
     /// settled without the issuer giving anyone its forced-transfer power. The enforcer
     /// still moves nothing unless the pledge is due and the agent asks.
+    ///
+    /// `notice` is how many seconds the owner gets if the agent wants to enforce before
+    /// `enforceable_after`, for example after a margin call. 0 rules that out.
     pub fn pledge(
         e: &Env,
         owner: Address,
@@ -143,6 +162,7 @@ impl PledgeRegistry {
         agent: Address,
         amount: i128,
         enforceable_after: u64,
+        notice: u64,
     ) -> BytesN<32> {
         owner.require_auth();
         if amount <= 0 {
@@ -186,6 +206,8 @@ impl PledgeRegistry {
             amount,
             pledged_at: e.ledger().timestamp(),
             enforceable_after,
+            notice,
+            early_after: None,
         };
         save(e, &Key::Lien(id.clone()), &lien);
         if let Some(enforcer) = e.storage().instance().get::<_, Address>(&Key::Enforcer) {
@@ -195,9 +217,37 @@ impl PledgeRegistry {
             let until = e.ledger().max_live_until_ledger() / step * step;
             TokenClient::new(e, &token).approve(&owner, &enforcer, &(total + amount), &until);
         }
-        Pledged { token, owner, secured_party, agent, lien_id: id.clone(), amount, enforceable_after }
+        let lien_id = id.clone();
+        Pledged { token, owner, secured_party, agent, lien_id, amount, enforceable_after, notice }
             .publish(e);
         id
+    }
+
+    /// Starts the notice the owner agreed to. Once it has run out, the pledge can be
+    /// enforced early. Signed by the agent. Asking again does not restart or shorten it.
+    pub fn give_notice(e: &Env, lien_id: BytesN<32>) -> u64 {
+        let mut lien = load(e, &lien_id);
+        lien.agent.require_auth();
+        if lien.notice == 0 {
+            panic_with_error!(e, PledgeError::NoEarlyEnforcement);
+        }
+        if let Some(running) = lien.early_after {
+            return running;
+        }
+        let early_after = e.ledger().timestamp().saturating_add(lien.notice);
+        lien.early_after = Some(early_after);
+        save(e, &Key::Lien(lien_id.clone()), &lien);
+        NoticeGiven { lien_id, early_after }.publish(e);
+        early_after
+    }
+
+    /// Calls the notice off. A later one starts from the beginning. Signed by the agent.
+    pub fn withdraw_notice(e: &Env, lien_id: BytesN<32>) {
+        let mut lien = load(e, &lien_id);
+        lien.agent.require_auth();
+        lien.early_after = None;
+        save(e, &Key::Lien(lien_id.clone()), &lien);
+        NoticeWithdrawn { lien_id }.publish(e);
     }
 
     /// Frees all or part of a pledge. Signed by the agent.
@@ -225,7 +275,8 @@ impl PledgeRegistry {
             panic_with_error!(e, PledgeError::InvalidAmount);
         }
         let lien = load(e, &lien_id);
-        if e.ledger().timestamp() <= lien.enforceable_after {
+        let now = e.ledger().timestamp();
+        if now <= lien.enforceable_after && !lien.early_after.is_some_and(|t| now > t) {
             panic_with_error!(e, PledgeError::NotYetEnforceable);
         }
         if RWATokenClient::new(e, &lien.token).is_frozen(&lien.owner) {

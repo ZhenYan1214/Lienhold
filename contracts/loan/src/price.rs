@@ -1,18 +1,7 @@
 //! Prices and the default payout, computed in 256 bits so large balances cannot
 //! overflow. All rounding favours the debt by at most one token unit.
-use interfaces::{Asset, PriceFeedClient};
-use soroban_sdk::{contracttype, token::TokenClient, Address, Env, I256};
-
-/// Where one token's price comes from. Fixed when the loan contract is deployed.
-#[contracttype]
-#[derive(Clone)]
-pub struct Feed {
-    pub token: Address,
-    pub oracle: Address,
-    pub asset: Asset,
-    /// Oldest price accepted, in seconds. A daily fund price needs more than a market.
-    pub max_age: u64,
-}
+use interfaces::{Feed, PriceFeedClient};
+use soroban_sdk::{contracttype, token::TokenClient, Env, I256};
 
 /// Prices of both sides. `*_scale` is token decimals plus oracle decimals.
 #[contracttype]

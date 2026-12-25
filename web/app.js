@@ -1,12 +1,14 @@
-import { C, UNIT, Refused, read, send, newKey, loadKey, fund, snapshot, wallet, isProtected, validAddress, toHex, fromHex } from "./chain.js";
+import { C, UNIT, Refused, read, send, newKey, loadKey, fund, snapshot, useDesk, wallet, isProtected, validAddress, toHex, fromHex } from "./chain.js";
 import { T } from "./text.js";
 
 const $ = (id) => document.getElementById(id);
 const EXPLORER = "https://stellar.expert/explorer/testnet";
-const STORE = "lienhold-demo-v4";
+const STORE = "lienhold-demo-v5";
 const BANKS = ["A", "B"];
 const LOT = 10_000n * UNIT; // one square on the certificate
 const FULL = 100n * LOT;
+// The loan contract's own rules (see scripts/deploy.sh): highest debt at the start, and when a margin call is allowed.
+const START = 0.85, CALL = 0.9;
 
 // ---- state ----
 const saved = JSON.parse(sessionStorage.getItem(STORE) ?? "null");
@@ -15,18 +17,19 @@ const s = {
   tab: saved?.tab ?? "A",
   secrets: saved?.secrets ?? null,
   loans: saved?.loans ?? { A: null, B: null },
+  desk: saved?.desk ?? null, // this visitor's own loan contract and fund price
   log: saved?.log ?? [],
-  form: { A: { due: "120" }, B: { due: "120" }, send: "", freeze: "100,000" },
+  form: { A: { due: "120" }, B: { due: "120" }, send: "", freeze: "100,000", price: "0.91" },
   snap: null,
   busy: null,
   latest: null,
   look: null,
 };
-const load3 = (k) => ({ borrower: loadKey(k.borrower), A: loadKey(k.A), B: loadKey(k.B) });
-let keys = s.secrets && load3(s.secrets);
+let keys = s.secrets && Object.fromEntries(Object.entries(s.secrets).map(([who, k]) => [who, loadKey(k)]));
+if (s.desk) useDesk(s.desk);
 const t = () => T[s.lang];
 const save = () =>
-  sessionStorage.setItem(STORE, JSON.stringify({ tab: s.tab, secrets: s.secrets, loans: s.loans, log: s.log }));
+  sessionStorage.setItem(STORE, JSON.stringify({ tab: s.tab, secrets: s.secrets, loans: s.loans, desk: s.desk, log: s.log }));
 
 // ---- small helpers ----
 function el(tag, props = {}, ...kids) {
@@ -66,15 +69,33 @@ const clock = (n) => {
   const p = (v) => String(v).padStart(2, "0");
   return n > 3600 ? `${Math.floor(n / 3600)}:${p(Math.floor((n % 3600) / 60))}:${p(n % 60)}` : `${Math.floor(n / 60)}:${p(n % 60)}`;
 };
-const dueText = (b) => (overdue(b) ? t().overdue : t().dueIn(clock(leftOf(b))));
+/** Seconds left to answer a margin call, or null if there is none. */
+const callLeft = (b) => (activeOf(b)?.called_until == null ? null : Number(activeOf(b).called_until) + 7 - nowSec());
+const unanswered = (b) => callLeft(b) !== null && callLeft(b) <= 0;
+const dueText = (b) => {
+  if (overdue(b)) return t().overdue;
+  if (callLeft(b) === null) return t().dueIn(clock(leftOf(b)));
+  return unanswered(b) ? t().noAnswer : t().answerIn(clock(callLeft(b)));
+};
 /** Interest for the demo: 5 cents per $100. */
 const withFee = (v) => (v * 10005n) / 10000n;
 const price = (p, scale) => Number(p) / 10 ** scale;
-/** Dollar value of shares, and the loan's share of it. */
-function ltv(cash, shares) {
+const sharePrice = () => (s.snap?.quote ? price(s.snap.quote.collateral_price, 14 + 7) * 1e7 : null);
+/** A debt as a part of what the shares are worth. */
+function ratioOf(debt, shares) {
   const q = s.snap.quote;
-  if (!q || !cash || !shares) return null;
-  return (Number(withFee(cash)) * price(q.cash_price, q.cash_scale)) / (Number(shares) * price(q.collateral_price, q.collateral_scale));
+  if (!q || !debt || !shares) return null;
+  return (Number(debt) * price(q.cash_price, q.cash_scale)) / (Number(shares) * price(q.collateral_price, q.collateral_scale));
+}
+const ltv = (cash, shares) => ratioOf(cash && withFee(cash), shares);
+const ratio = (b) => (activeOf(b) ? ratioOf(activeOf(b).debt, heldFor(b)) : null);
+/** What ends a margin call: more shares, or cash. A little extra covers a price tick. */
+function answer(b) {
+  const r = ratio(b), debt = activeOf(b).debt, held = heldFor(b);
+  const up = (x, step) => BigInt(Math.max(1, Math.ceil(x / Number(step)))) * step;
+  const shares = up((Number(held) * r * 1.001) / START - Number(held), LOT);
+  const cash = up(Number(debt) * (1 - START / (r * 1.001)), 1000n * UNIT);
+  return { shares: shares <= free() ? shares : null, cash: min(cash, debt - 1n) };
 }
 /** Shares that cover a debt plus the 1% penalty at today's prices. */
 function sharesFor(debt) {
@@ -90,7 +111,7 @@ function reason(e) {
   if (!(e instanceof Refused)) return ["network"];
   const key = {
     [C.REG]: { 3: "balance", 5: "notDue", 7: "pledged", 8: "nothing", 11: "nothing" },
-    [C.LOAN]: { 2: "terms", 3: "notDue", 7: "price", 8: "cover" },
+    [s.desk?.loan]: { 2: "terms", 3: "notDue", 7: "price", 8: "cover", 11: "covered" },
     // The token uses one code both for "too few" and for "frozen".
     [C.TOKEN]: { 100: "balance", 300: "balance", 303: s.snap?.frozen > 0n ? "frozenShares" : "balance" },
     [C.CASH]: { 100: "cash" },
@@ -101,7 +122,7 @@ function reason(e) {
 // ---- actions ----
 async function refresh() {
   if (!keys) return;
-  s.snap = await snapshot(keys.borrower.publicKey(), { A: keys.A.publicKey(), B: keys.B.publicKey() }, s.loans);
+  s.snap = await snapshot(keys.borrower.publicKey(), { A: keys.A.publicKey(), B: keys.B.publicKey() }, s.loans, s.desk.loan);
   for (const b of BANKS) if (s.loans[b] && !loanOf(b)) s.loans[b] = null;
 }
 function note(item) {
@@ -143,16 +164,16 @@ async function act(name, args, work) {
 // Bank names in the log follow the language switch, so they are stored as "@A".
 const at = (b) => `@${b}`;
 
-/** The made-up fund price goes stale after four days. Anyone may restamp it. */
-const freshPrice = (key) => send(key, C.NAV, "republish", { asset: { tag: "Stellar", values: [C.TOKEN] } });
-
 const start = () =>
   act("start", [], async () => {
-    const k = { borrower: newKey(), A: newKey(), B: newKey() };
+    const k = { borrower: newKey(), A: newKey(), B: newKey(), issuer: newKey() };
     await Promise.all(Object.values(k).map(fund));
-    await Promise.all(Object.entries(k).map(([r, key]) =>
-      send(key, C.PLAY, "join", { account: key.publicKey(), borrower: r === "borrower" })));
-    if (!(await read(C.LOAN, "get_quote", { collateral: C.TOKEN, cash: C.CASH }))) await freshPrice(k.borrower);
+    const [desk] = await Promise.all([
+      send(k.issuer, C.PLAY, "open_desk", { account: k.issuer.publicKey() }),
+      ...["borrower", "A", "B"].map((r) => send(k[r], C.PLAY, "join", { account: k[r].publicKey(), borrower: r === "borrower" })),
+    ]);
+    s.desk = desk.result;
+    useDesk(s.desk);
     keys = k;
     s.secrets = Object.fromEntries(Object.entries(k).map(([r, key]) => [r, key.secret()]));
     s.tab = "A";
@@ -166,7 +187,7 @@ const offer = (b, pledge, cash) =>
       cash: C.CASH, principal: cash, repay_amount: withFee(cash),
       collateral: C.TOKEN, collateral_amount: pledge, due: BigInt(nowSec() + Number(s.form[b].due)),
     };
-    const r = await send(keys[b], C.LOAN, "offer", { terms });
+    const r = await send(keys[b], s.desk.loan, "offer", { terms });
     s.loans[b] = toHex(r.result);
     s.tab = "borrower";
     s.form[b] = { due: s.form[b].due };
@@ -175,37 +196,69 @@ const offer = (b, pledge, cash) =>
 
 const accept = (b) =>
   act(`accept ${b}`, [], async () => {
-    if (!s.snap.quote) await freshPrice(keys.borrower);
-    const r = await send(keys.borrower, C.LOAN, "accept", { id: fromHex(s.loans[b]) });
+    const r = await send(keys.borrower, s.desk.loan, "accept", { id: fromHex(s.loans[b]) });
     s.form.send = "";
     return { hash: r.hash, ev: "accept", evArgs: [fmt(loanOf(b).terms.collateral_amount), at(b)] };
   });
 
 const repay = (b) =>
   act(`repay ${b}`, [], async () => {
-    const n = lienOf(b)?.amount ?? 0n;
-    const r = await send(keys.borrower, C.LOAN, "repay", { id: fromHex(s.loans[b]) });
+    const n = heldFor(b);
+    const r = await send(keys.borrower, s.desk.loan, "repay", { id: fromHex(s.loans[b]) });
     s.form.send = "";
     return { hash: r.hash, ev: "repay", evArgs: [at(b), fmt(n)] };
   });
 
 const cancel = (b) =>
   act(`cancel ${b}`, [], async () => {
-    const r = await send(keys[b], C.LOAN, "cancel", { id: fromHex(s.loans[b]) });
+    const r = await send(keys[b], s.desk.loan, "cancel", { id: fromHex(s.loans[b]) });
     return { hash: r.hash, ev: "cancel", evArgs: [at(b)] };
   });
 
 const claim = (b) =>
   act(`claim ${b}`, [], async () => {
-    const before = lienOf(b).amount;
+    const before = heldFor(b);
     const id = fromHex(s.loans[b]);
-    if (!s.snap.quote) await freshPrice(keys[b]);
-    const r = await send(keys[b], C.LOAN, "claim_default", { id });
+    const r = await send(keys[b], s.desk.loan, "claim_default", { id });
     s.form.send = "";
-    const open = await read(C.LOAN, "get_loan", { id });
+    const open = await read(s.desk.loan, "get_loan", { id });
     return open
       ? { hash: r.hash, ev: "partial", evArgs: [at(b), fmt(r.result)] }
       : { hash: r.hash, ev: "claim", evArgs: [at(b), fmt(r.result), fmt(before - r.result)] };
+  });
+
+const callMargin = (b) =>
+  act(`call ${b}`, [], async () => {
+    const r = await send(keys[b], s.desk.loan, "margin_call", { id: fromHex(s.loans[b]) });
+    s.tab = "borrower";
+    return { hash: r.hash, ev: "call", evArgs: [at(b)] };
+  });
+
+const addShares = (b, n) =>
+  act(`add ${b}`, [], async () => {
+    const r = await send(keys.borrower, s.desk.loan, "add_collateral", { id: fromHex(s.loans[b]), amount: n });
+    s.form.send = "";
+    return { hash: r.hash, ev: "add", evArgs: [fmt(n), at(b)] };
+  });
+
+const payPart = (b, n) =>
+  act(`pay ${b}`, [], async () => {
+    const r = await send(keys.borrower, s.desk.loan, "pay_down", { id: fromHex(s.loans[b]), amount: n });
+    return { hash: r.hash, ev: "pay", evArgs: [usd(n), at(b)] };
+  });
+
+const endCall = (b) =>
+  act(`end ${b}`, [], async () => {
+    const r = await send(keys.borrower, s.desk.loan, "end_margin_call", { id: fromHex(s.loans[b]) });
+    return { hash: r.hash, ev: "ended", evArgs: [at(b)] };
+  });
+
+/** The price feed has 14 decimals, the field 7. */
+const setPrice = (n) =>
+  act("price", [], async () => {
+    const r = await send(keys.issuer, s.desk.oracle, "publish", { asset: { tag: "Stellar", values: [C.TOKEN] }, price: n * UNIT });
+    for (const b of BANKS) s.form[b] = { due: s.form[b].due };
+    return { hash: r.hash, ev: "price", evArgs: [dollars(Number(n) / 1e7)] };
   });
 
 const sendShares = (n) =>
@@ -241,7 +294,9 @@ function startOver() {
   location.reload();
 }
 
-const lienOf = (b) => s.snap?.liens.find((l) => l.secured_party === keys[b].publicKey());
+const liensOf = (b) => s.snap?.liens.filter((l) => l.secured_party === keys[b].publicKey()) ?? [];
+const heldFor = (b) => liensOf(b).reduce((a, l) => a + l.amount, 0n);
+const dollars = (v) => `$${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`;
 
 // ---- the certificate ----
 /** Fine line engraving like on a paper share certificate. */
@@ -286,7 +341,7 @@ function drawCert(node, v, head) {
   }
   node.querySelector("h2").textContent = x.fund;
   node.querySelector(".who").textContent = head;
-  node.querySelector(".total").replaceChildren(el("strong", {}, fmt(v.shares)), ` ${x.sharesWord}`);
+  node.querySelector(".total").replaceChildren(el("strong", {}, fmt(v.shares)), ` ${v.price ? x.sharesAt(dollars(v.price)) : x.sharesWord}`);
   const kinds = squares(v);
   const sheet = node.querySelector(".sheet");
   [...sheet.children].forEach((c, i) => {
@@ -295,7 +350,8 @@ function drawCert(node, v, head) {
   });
   const pledged = v.pledges.reduce((a, [, n]) => a + n, 0n);
   const gone = max(FULL - v.shares, 0n);
-  const rows = [...v.pledges.map(([b, n]) => [b, x[b], n]), ["free", x.free, max(v.shares - v.frozen - pledged, 0n)], ["ice", x.frozen, v.frozen], ["gone", x.sent, gone]]
+  const sum = (b) => v.pledges.reduce((a, [k, n]) => (k === b ? a + n : a), 0n);
+  const rows = [...BANKS.map((b) => [b, x[b], sum(b)]), ["free", x.free, max(v.shares - v.frozen - pledged, 0n)], ["ice", x.frozen, v.frozen], ["gone", x.sent, gone]]
     .filter(([k, , n]) => n > 0n || k === "free");
   sheet.setAttribute("aria-label", rows.map(([, name, n]) => `${name} ${fmt(n)}`).join(", "));
   node.querySelector("dl").replaceChildren(...rows.map(([k, name, n]) => el("div", {}, el("dt", {}, el("i", { className: k }), name), el("dd", {}, fmt(n)))));
@@ -315,18 +371,28 @@ function drawWallet() {
   drawCert($("heroCert"), { shares: FULL, frozen: 0n, pledges: [["A", 60n * LOT], ["B", 25n * LOT]] }, x.example);
   if (!keys) return;
   const v = s.snap ?? { shares: 0n, frozen: 0n, pledged: 0n };
-  const pledges = s.snap ? BANKS.map((b) => [b, lienOf(b)]).filter(([, l]) => l).sort((a, b) => Number(a[1].pledged_at - b[1].pledged_at)).map(([b, l]) => [b, l.amount]) : [];
-  drawCert($("cert"), { ...v, pledges }, `${x.you} ${short(keys.borrower.publicKey())}${s.snap ? `, ${x.cash(usd(v.cash))}` : ""}`);
+  // Oldest first, as the registry lists them: that is the order lenders are paid in.
+  const pledges = (s.snap?.liens ?? []).map((l) => [BANKS.find((b) => keys[b].publicKey() === l.secured_party), l.amount]);
+  drawCert($("cert"), { ...v, pledges, price: sharePrice() }, `${x.you} ${short(keys.borrower.publicKey())}${s.snap ? `, ${x.cash(usd(v.cash))}` : ""}`);
   $("banks").replaceChildren(...(s.snap ? BANKS.map(bankCard) : []));
   $("tokenKnows").textContent = s.snap ? x.tokenKnows(fmt(v.frozen)) : "";
 }
 
+const pct = (r) => `${+(r * 100).toFixed(1)}%`;
+/** How much of the shares' value a debt uses. The mark is the limit that applies. */
+function meter(r, limit) {
+  const bar = el("div", { className: `meter${r > limit ? " bad" : ""}`, style: `--at:${limit * 100}%`, "aria-hidden": "true" }, el("i"));
+  bar.firstChild.style.width = `${Math.min(100, r * 100)}%`;
+  return bar;
+}
+
 function bankCard(b) {
-  const x = t(), lien = lienOf(b), a = activeOf(b), bank = s.snap[b];
-  const state = lien
-    ? [el("strong", {}, x.shares(fmt(lien.amount))), el("span", {}, `${x.owes(usd(a?.debt ?? 0n))}, `, el("span", { className: "count", "data-bank": b }, a ? dueText(b) : ""))]
+  const x = t(), a = activeOf(b), bank = s.snap[b], held = heldFor(b), r = ratio(b);
+  const state = held
+    ? [el("strong", {}, x.shares(fmt(held))), el("span", {}, `${x.owes(usd(a?.debt ?? 0n))}, `, el("span", { className: "count", "data-bank": b }, a ? dueText(b) : "")),
+      r ? meter(r, CALL) : null, r ? el("span", {}, x.worth(pct(r))) : null]
     : [el("strong", { className: "dim" }, loanOf(b) ? x.offered : x.noClaim), el("span", {}, bank.shares > 0n ? x.holds(fmt(bank.shares)) : x.cash(usd(bank.cash)))];
-  return el("section", { className: `bank ${b}${lien ? " on" : ""}` }, el("h3", {}, el("i", { className: b }, x.mark[b]), x[b]), ...state);
+  return el("section", { className: `bank ${b}${held ? " on" : ""}` }, el("h3", {}, el("i", { className: b }, x.mark[b]), x[b]), ...state);
 }
 
 // ---- the panel ----
@@ -371,11 +437,27 @@ function next() {
   if (s.snap.shares === 0n) return null;
   const open = BANKS.filter(loanOf), late = open.filter((b) => activeOf(b) && overdue(b));
   if (late.length) return ["claim", late[0]];
+  const mute = open.find(unanswered), called = open.find((b) => callLeft(b) !== null), weak = open.find((b) => ratio(b) > CALL);
+  if (mute) return ["early", mute];
+  if (called) return ["answer", "borrower"];
+  if (weak) return ["call", weak];
   if (open.some((b) => !activeOf(b) && !overdue(b))) return ["accept", "borrower"];
   if (!open.length) return s.log.some((e) => e.ev === "accept") ? null : ["offer", "A"];
   if (!s.log.some((e) => e.no === "send")) return ["try", "borrower"];
   if (open.length < 2 && !loanOf("B") && !s.log.some((e) => e.args?.includes("@B")) && free() >= LOT) return ["second", "B"];
+  if (!s.log.some((e) => e.ev === "price")) return ["fall", "issuer"];
   return ["settle", "borrower"];
+}
+
+function callBlock(b) {
+  const x = t(), title = x.callT(x[b]);
+  const count = el("p", {}, el("span", { className: "count", "data-bank": b }, dueText(b)));
+  if (!ratio(b)) return block(title, count);
+  if (ratio(b) <= START) return block(title, p(x.recovered), button(`end ${b}`, x.endCall, () => endCall(b)));
+  const need = answer(b);
+  return block(title, count,
+    need.shares ? button(`add ${b}`, x.add(fmt(need.shares)), () => addShares(b, need.shares)) : null,
+    button(`pay ${b}`, x.pay(usd(need.cash)), () => payPart(b, need.cash), !!need.shares));
 }
 
 function borrowerPanel() {
@@ -383,6 +465,7 @@ function borrowerPanel() {
   for (const b of BANKS) {
     const loan = loanOf(b);
     if (!loan) continue;
+    if (callLeft(b) !== null) out.push(callBlock(b));
     if (activeOf(b)) out.push(block(null, button(`repay ${b}`, x.repay(usd(activeOf(b).debt), x[b]), () => repay(b), true)));
     else if (!overdue(b))
       out.push(block(x.offerT(x[b]), p(x.offerP(usd(loan.terms.principal), usd(loan.terms.repay_amount))), button(`accept ${b}`, x.accept(fmt(loan.terms.collateral_amount)), () => accept(b))));
@@ -405,35 +488,41 @@ function bankPanel(b) {
     if (!f.pledge) {
       const want = min((b === "A" ? 60n : 25n) * LOT, room);
       f.pledge = fmt(want - (want % UNIT));
-      f.cash = fmt(b === "A" && want === 60n * LOT ? 500_000n * UNIT : b === "B" && want === 25n * LOT ? 200_000n * UNIT : max((want * 8n) / 10n, UNIT));
+      const cash = b === "A" && want === 60n * LOT ? 500_000n * UNIT : BigInt(Math.floor((Number(want) * 0.8 * Math.min(1, sharePrice() ?? 1)) / 1e7)) * UNIT;
+      const safe = ltv(cash, want) <= START ? cash : (cash * 8n) / 10n;
+      f.cash = fmt(max(safe, UNIT));
     }
-    const meter = el("div", { className: "meter" }, el("i"));
-    const ratio = p("", "fine");
+    const bar = meter(0, START);
+    const note = p("", "fine");
     const go_ = button(`offer ${b}`, "", () => { const c = amount(`cash-${b}`), a = c && amount(`pledge-${b}`); if (a && c) offer(b, a, c); });
     const update = () => {
       const c = units(f.cash), r = ltv(c, units(f.pledge));
       if (s.busy !== `offer ${b}`) go_.textContent = x.lendB(c ? usd(c) : "$–");
-      ratio.textContent = r ? x.ltv(`${(r * 100).toFixed(1)}%`, "90%") : "";
-      meter.firstChild.style.width = `${Math.min(100, (r ?? 0) * 100)}%`;
-      meter.classList.toggle("bad", (r ?? 0) > 0.9);
+      note.textContent = r ? x.ltv(pct(r), pct(START)) : "";
+      bar.firstChild.style.width = `${Math.min(100, (r ?? 0) * 100)}%`;
+      bar.classList.toggle("bad", (r ?? 0) > START);
     };
     update();
     const due = el("select", { id: `f-due-${b}`, onchange: (e) => (f.due = e.target.value) }, new Option(x.min, "120"), new Option(x.day, "86400"));
     due.value = f.due;
     if (s.busy === `offer ${b}`) go_.textContent = x.busy;
-    return [block(x.lendT, el("div", { className: "fields" }, field(`cash-${b}`, `${x.lend} ($)`, f, "cash", update), field(`pledge-${b}`, x.against, f, "pledge", update), el("label", { htmlFor: `f-due-${b}` }, x.due, due)), meter, ratio, go_)];
+    return [block(x.lendT, el("div", { className: "fields" }, field(`cash-${b}`, `${x.lend} ($)`, f, "cash", update), field(`pledge-${b}`, x.against, f, "pledge", update), el("label", { htmlFor: `f-due-${b}` }, x.due, due)), bar, note, go_)];
   }
   if (!activeOf(b)) return [block(overdue(b) ? null : x.waitT, overdue(b) ? p(x.expired) : null, button(`cancel ${b}`, x.cancel, () => cancel(b), true))];
-  const need = sharesFor(activeOf(b).debt), lien = lienOf(b);
-  const got = need && lien && min(need, lien.amount);
-  return [block(overdue(b) ? x.overdueT : x.claimT, el("p", { className: "big" }, usd(activeOf(b).debt), " ", el("span", { className: "count", "data-bank": b }, dueText(b))),
-    button(`claim ${b}`, x.claim, () => claim(b), !overdue(b)), got ? p(x.claimP(fmt(got), fmt(lien.amount - got)), "fine") : null)];
+  const need = sharesFor(activeOf(b).debt), held = heldFor(b);
+  const got = need && min(need, held);
+  const ready = overdue(b) || unanswered(b), weak = callLeft(b) === null && !overdue(b) && ratio(b) > CALL;
+  return [weak ? block(x.weakT, p(x.weakP(pct(ratio(b)), pct(CALL))), button(`call ${b}`, x.call, () => callMargin(b))) : null,
+    block(overdue(b) ? x.overdueT : callLeft(b) !== null ? x.calledT : x.claimT, el("p", { className: "big" }, usd(activeOf(b).debt), " ", el("span", { className: "count", "data-bank": b }, dueText(b))),
+    button(`claim ${b}`, x.claim, () => claim(b), !ready), got ? p(x.claimP(fmt(got), fmt(held - got)), "fine") : null)];
 }
 
 function issuerPanel() {
   const x = t();
-  return [block(x.freezeT, el("div", { className: "row" }, field("freeze", x.freezeN, s.form, "freeze"),
-    button("freeze", x.freezeB, () => { const n = amount("freeze"); if (n) freeze(n); })), p(x.freezeP, "fine"),
+  return [block(x.priceT, el("div", { className: "row" }, field("price", x.priceN, s.form, "price"),
+    button("price", x.priceB, () => { const n = amount("price"); if (n) setPrice(n); })), p(x.priceP, "fine")),
+  block(x.freezeT, el("div", { className: "row" }, field("freeze", x.freezeN, s.form, "freeze"),
+    button("freeze", x.freezeB, () => { const n = amount("freeze"); if (n) freeze(n); }, true)), p(x.freezeP, "fine"),
     s.snap.frozen > 0n ? plain(x.unfreeze, () => freeze(0n)) : null)];
 }
 
@@ -457,7 +546,7 @@ function drawPanel() {
   const body = s.tab === "borrower" ? borrowerPanel() : s.tab === "issuer" ? issuerPanel() : bankPanel(s.tab);
   const tip = todo && el("p", { className: "next" }, x.next[todo[0]], " ", s.tab !== todo[1] ? plain(x.next.go(x.roles[todo[1]]), () => go(todo[1])) : null);
   panel.replaceChildren(tabs, el("div", { id: "role", role: "tabpanel", "aria-labelledby": `tab-${s.tab}` },
-    s.latest ? el("div", { className: "latest" }, entry(s.latest, "div")) : null, tip, ...body), el("div", { className: "end" }, plain(x.over, startOver)));
+    s.latest ? el("div", { className: "latest" }, entry(s.latest, "div")) : null, tip, ...body.filter(Boolean)), el("div", { className: "end" }, plain(x.over, startOver)));
   if (focused) $(focused)?.focus();
   $("log").replaceChildren(...(s.log.length ? s.log.map((e) => entry(e, "li")) : [el("li", {}, x.logEmpty)]));
 }
@@ -466,7 +555,7 @@ let wasDue = "";
 function tick() {
   if (!s.snap) return;
   document.querySelectorAll(".count").forEach((n) => { if (loanOf(n.dataset.bank)) n.textContent = dueText(n.dataset.bank); });
-  const due = BANKS.filter((b) => loanOf(b) && overdue(b)).join("");
+  const due = BANKS.filter((b) => loanOf(b) && (overdue(b) || unanswered(b))).join("");
   // Do not redraw under someone who is typing.
   if (due !== wasDue && !s.busy && document.activeElement?.tagName !== "INPUT") {
     wasDue = due;

@@ -22,6 +22,7 @@ use crate::{Config, Feed, LoanContract, LoanContractClient, LoanError, Quote, Te
 const DUE: u64 = 1_000;
 const MAX_AGE: u64 = 2_000;
 const GRACE: u64 = 5_000;
+const NOTICE: u64 = 100;
 const ONE: i128 = 100_000_000_000_000; // $1 with 14 decimals
 const CASH_ONE: i128 = 10_000_000; // $1 with 7 decimals
 
@@ -46,6 +47,8 @@ fn setup() -> T {
     // No snapshot files: they are slow to write and nobody reads them.
     let e = Env::new_with_config(EnvTestConfig { capture_snapshot_at_drop: false, ..Default::default() });
     e.mock_all_auths();
+    // The test tools' own notes on signatures count against the default budget.
+    e.cost_estimate().budget().reset_unlimited();
     let a = || Address::generate(&e);
     let (issuer, lender, borrower, other) = (a(), a(), a(), a());
     let ident = DemoIdentityClient::new(&e, &e.register(DemoIdentity, (&issuer,)));
@@ -99,7 +102,13 @@ fn setup() -> T {
             (
                 &reg.address,
                 &enf.address,
-                Config { max_ltv_bps: 9_000, penalty_bps: 100, price_grace: GRACE },
+                Config {
+                    max_ltv_bps: 9_000,
+                    margin_ltv_bps: 9_500,
+                    notice: NOTICE,
+                    penalty_bps: 100,
+                    price_grace: GRACE,
+                },
                 vec![&e, feed(&fund.address, &nav.address), feed(&cash.address, &fx.address)],
             ),
         ),
@@ -138,7 +147,7 @@ impl T {
         self.fund.balance(&self.borrower) - self.reg.pledged(&self.fund.address, &self.borrower)
     }
     fn pledge(&self, to: &Address, amount: i128) -> BytesN<32> {
-        self.reg.pledge(&self.borrower, &self.fund.address, to, to, &amount, &DUE)
+        self.reg.pledge(&self.borrower, &self.fund.address, to, to, &amount, &DUE, &0)
     }
     fn send(&self, amount: i128) -> bool {
         self.fund.try_transfer(&self.borrower, &self.other, &amount).is_ok()
@@ -210,7 +219,7 @@ fn the_same_tokens_cannot_be_pledged_twice() {
     let t = setup();
     t.pledge(&t.lender, 60);
     is_err(
-        t.reg.try_pledge(&t.borrower, &t.fund.address, &t.other, &t.other, &41, &DUE),
+        t.reg.try_pledge(&t.borrower, &t.fund.address, &t.other, &t.other, &41, &DUE, &0),
         PledgeError::InsufficientFreeBalance as u32,
     );
     t.pledge(&t.other, 40);
@@ -280,7 +289,7 @@ fn recovery_into_a_wallet_with_pledges_keeps_the_oldest_first() {
     t.fund.mint(&new, &50, &t.issuer);
     let at = |time: u64, owner: &Address| {
         t.e.ledger().set_timestamp(time);
-        t.reg.pledge(owner, &t.fund.address, &t.lender, &t.lender, &10, &DUE)
+        t.reg.pledge(owner, &t.fund.address, &t.lender, &t.lender, &10, &DUE, &0)
     };
     let expected = [at(10, &t.borrower), at(20, &new), at(30, &t.borrower), at(40, &new)];
     t.ident.set_recovery(&t.borrower, &new);
@@ -334,7 +343,7 @@ fn strangers_cannot_pledge_release_enforce_or_fake_hooks() {
     let id = t.pledge(&t.lender, 60);
     t.past_due();
     t.e.set_auths(&[]);
-    assert!(t.reg.try_pledge(&t.borrower, &t.fund.address, &t.other, &t.other, &1, &DUE).is_err());
+    assert!(t.reg.try_pledge(&t.borrower, &t.fund.address, &t.other, &t.other, &1, &DUE, &0).is_err());
     assert!(t.reg.try_release(&id, &60).is_err());
     assert!(t.reg.try_consume(&id, &60).is_err());
     assert!(t.enf.try_enforce(&id, &t.other, &100).is_err());
@@ -548,7 +557,7 @@ fn the_record_names_the_lender_and_only_the_agent_can_act() {
     let lien = t.reg.liens_of(&t.fund.address, &t.borrower).first().unwrap();
     assert_eq!((&lien.secured_party, &lien.agent), (&t.lender, &t.loan.address));
     // The holder cannot be the agent of a pledge on its own shares.
-    let own = t.reg.try_pledge(&t.borrower, &t.fund.address, &t.lender, &t.borrower, &1, &DUE);
+    let own = t.reg.try_pledge(&t.borrower, &t.fund.address, &t.lender, &t.borrower, &1, &DUE, &0);
     is_err(own, PledgeError::InvalidParty as u32);
     // The lender must go through the loan's rules, so it cannot skip the price check.
     t.past_due();
@@ -620,12 +629,263 @@ fn revoking_the_allowance_does_not_free_the_shares() {
 fn an_older_pledge_settles_even_if_a_freeze_leaves_younger_ones_short() {
     let t = setup();
     t.fund.revoke_role(&t.enf.address, &symbol_short!("seizer"), &t.issuer);
-    let first = t.reg.pledge(&t.borrower, &t.fund.address, &t.lender, &t.lender, &60, &DUE);
-    let second = t.reg.pledge(&t.borrower, &t.fund.address, &t.other, &t.other, &40, &DUE);
+    let first = t.reg.pledge(&t.borrower, &t.fund.address, &t.lender, &t.lender, &60, &DUE, &0);
+    let second = t.reg.pledge(&t.borrower, &t.fund.address, &t.other, &t.other, &40, &DUE, &0);
     t.fund.freeze_partial_tokens(&t.borrower, &30, &t.issuer);
     t.past_due();
     assert_eq!(t.enf.enforce(&second, &t.other, &40), 10);
     assert_eq!(t.enf.enforce(&first, &t.lender, &60), 60);
+}
+
+// ---- margin calls ----
+// A loan of 51 against 60 shares: 85% at $1, 94.4% at $0.90, 95.5% at $0.89. The limits
+// in these tests are 90% to start (and to end a call) and 95% for a margin call.
+
+fn price(t: &T, cents: i128) {
+    t.nav(ONE * cents / 100, t.e.ledger().timestamp());
+}
+
+fn active(t: &T, id: &BytesN<32>) -> crate::Active {
+    t.loan.get_loan(id).unwrap().active.first().unwrap()
+}
+
+#[test]
+fn a_margin_call_needs_a_real_fall_and_a_fresh_price() {
+    let t = setup();
+    let id = t.loan.offer(&t.terms(60));
+    is_err(t.loan.try_margin_call(&id), LoanError::NotAccepted as u32);
+    t.loan.accept(&id);
+    is_err(t.loan.try_margin_call(&id), LoanError::StillCovered as u32);
+    price(&t, 90);
+    is_err(t.loan.try_margin_call(&id), LoanError::StillCovered as u32);
+    t.nav(0, 0);
+    is_err(t.loan.try_margin_call(&id), LoanError::NoFreshPrice as u32);
+    price(&t, 89);
+    t.e.ledger().set_timestamp(5);
+    assert_eq!(t.loan.margin_call(&id), 5 + NOTICE);
+    assert_eq!(t.e.auths()[0].0, t.lender);
+    is_err(t.loan.try_margin_call(&id), LoanError::AlreadyCalled as u32);
+    t.e.set_auths(&[]);
+    assert!(t.loan.try_margin_call(&id).is_err());
+}
+
+#[test]
+fn an_unanswered_margin_call_lets_the_lender_collect_before_the_due_date() {
+    let t = setup();
+    t.fund.revoke_role(&t.enf.address, &symbol_short!("seizer"), &t.issuer);
+    let id = t.open(60);
+    price(&t, 89);
+    is_err(t.loan.try_claim_default(&id), LoanError::NotDue as u32);
+    t.loan.margin_call(&id);
+    // The borrower has all of the notice, to the last second.
+    t.e.ledger().set_timestamp(NOTICE);
+    is_err(t.loan.try_claim_default(&id), LoanError::NotDue as u32);
+    t.e.ledger().set_timestamp(NOTICE + 1);
+    // 51 plus 1% at $0.89 is 57.9 shares. The other 2 unlock.
+    assert_eq!(t.loan.claim_default(&id), 58);
+    assert_eq!((t.fund.balance(&t.lender), t.free()), (58, 42));
+    assert!(t.loan.get_loan(&id).is_none());
+}
+
+#[test]
+fn adding_shares_ends_the_call_and_the_loan_runs_on() {
+    let t = setup();
+    let id = t.open(60);
+    price(&t, 80); // 51 / 90% / $0.80 is 70.8 shares
+    t.loan.margin_call(&id);
+    is_err(t.loan.try_add_collateral(&id, &10), LoanError::NotEnoughCollateral as u32);
+    assert_eq!(t.reg.pledged(&t.fund.address, &t.borrower), 60);
+    t.loan.add_collateral(&id, &11);
+    assert_eq!(t.reg.pledged(&t.fund.address, &t.borrower), 71);
+    assert!(active(&t, &id).called_until.is_none());
+    assert!(t.reg.liens_of(&t.fund.address, &t.borrower).iter().all(|l| l.early_after.is_none()));
+    t.e.ledger().set_timestamp(NOTICE + 1);
+    is_err(t.loan.try_claim_default(&id), LoanError::NotDue as u32);
+    // A new fall needs a new call, with the whole notice again.
+    price(&t, 70);
+    assert_eq!(t.loan.margin_call(&id), 2 * NOTICE + 1);
+    t.e.ledger().set_timestamp(2 * NOTICE + 2);
+    assert_eq!(t.loan.claim_default(&id), 71); // 73.6 needed, both pledges used up
+    assert_eq!(t.free(), 29);
+}
+
+#[test]
+fn paying_part_of_the_debt_ends_the_call() {
+    let t = setup();
+    let id = t.open(60);
+    price(&t, 80); // 60 shares are worth 48, so 43.2 may be owed
+    t.loan.margin_call(&id);
+    for bad in [0, -1, 51] {
+        is_err(t.loan.try_pay_down(&id, &bad), LoanError::InvalidTerms as u32);
+    }
+    t.loan.pay_down(&id, &7);
+    assert!(active(&t, &id).called_until.is_some());
+    t.loan.pay_down(&id, &1);
+    assert!(active(&t, &id).called_until.is_none());
+    assert_eq!((active(&t, &id).debt, t.cash.balance(&t.lender)), (43, 958));
+    t.loan.repay(&id);
+    assert_eq!((t.cash.balance(&t.lender), t.cash.balance(&t.borrower)), (1_001, 9));
+    assert_eq!(t.free(), 100);
+}
+
+#[test]
+fn a_price_that_recovers_ends_the_call() {
+    let t = setup();
+    let id = t.open(60);
+    is_err(t.loan.try_end_margin_call(&id), LoanError::NoMarginCall as u32);
+    price(&t, 89);
+    t.loan.margin_call(&id);
+    is_err(t.loan.try_end_margin_call(&id), LoanError::NotEnoughCollateral as u32);
+    t.e.ledger().set_timestamp(NOTICE + 1);
+    // Nobody has ended the call yet, but the lender still cannot use it.
+    price(&t, 100);
+    is_err(t.loan.try_claim_default(&id), LoanError::StillCovered as u32);
+    t.e.set_auths(&[]);
+    t.loan.end_margin_call(&id);
+    assert!(active(&t, &id).called_until.is_none());
+}
+
+#[test]
+fn an_early_claim_never_uses_an_old_price() {
+    let t = setup();
+    let id = t.loan.offer(&Terms { due: 20_000, ..t.terms(60) });
+    t.loan.accept(&id);
+    price(&t, 89);
+    t.loan.margin_call(&id);
+    t.e.ledger().set_timestamp(MAX_AGE + 1);
+    is_err(t.loan.try_claim_default(&id), LoanError::NoFreshPrice as u32);
+}
+
+#[test]
+fn added_shares_rank_after_other_lenders() {
+    let t = setup();
+    let id = t.open(60);
+    let other = t.pledge(&t.other, 20);
+    t.loan.add_collateral(&id, &15);
+    t.fund.freeze_partial_tokens(&t.borrower, &20, &t.issuer);
+    // 80 shares left for 95 pledged: the other lender's 20 come before the added 15.
+    assert_eq!(t.reg.coverage(&other), 20);
+    let ids = active(&t, &id).lien_ids;
+    assert_eq!(t.reg.coverage(&ids.get(1).unwrap()), 0);
+    t.past_due();
+    t.nav(ONE * 75 / 100, DUE); // 68.7 shares due, 75 pledged, 60 can move
+    assert_eq!(t.loan.claim_default(&id), 60);
+    let left = active(&t, &id);
+    assert_eq!((left.lien_ids.len(), left.debt), (1, 7)); // 51 * 9 / 69, rounded up
+    assert_eq!(t.reg.coverage(&other), 20);
+    is_err(t.loan.try_claim_default(&id), PledgeError::NothingToEnforce as u32);
+    t.fund.unfreeze_partial_tokens(&t.borrower, &20, &t.issuer);
+    assert_eq!(t.loan.claim_default(&id), 10); // 7 plus 1% at $0.75
+    assert_eq!(t.reg.pledged(&t.fund.address, &t.borrower), 20);
+}
+
+/// The heaviest claim there can be. scripts/limits.sh measures its cost on testnet.
+#[test]
+fn a_claim_works_on_the_fullest_wallet() {
+    let t = setup();
+    let id = t.open(60);
+    for _ in 0..15 {
+        t.pledge(&t.other, 1);
+    }
+    for _ in 0..4 {
+        t.loan.add_collateral(&id, &1);
+    }
+    let more = t.reg.try_pledge(&t.borrower, &t.fund.address, &t.other, &t.other, &1, &DUE, &0);
+    is_err(more, PledgeError::TooManyLiens as u32);
+    t.past_due();
+    t.nav(ONE * 81 / 100, DUE); // 63.6 shares due, so all five pledges are needed
+    assert_eq!(t.loan.claim_default(&id), 64);
+    assert_eq!(t.reg.pledged(&t.fund.address, &t.borrower), 15);
+}
+
+#[test]
+fn a_loan_has_at_most_five_pledges() {
+    let t = setup();
+    let id = t.open(60);
+    for _ in 0..4 {
+        t.loan.add_collateral(&id, &1);
+    }
+    is_err(t.loan.try_add_collateral(&id, &1), LoanError::TooManyPledges as u32);
+    t.loan.repay(&id);
+    assert_eq!(t.free(), 100);
+}
+
+#[test]
+fn only_the_borrower_can_answer_a_call() {
+    let t = setup();
+    let id = t.open(60);
+    t.loan.add_collateral(&id, &1);
+    assert_eq!(t.e.auths()[0].0, t.borrower);
+    t.loan.pay_down(&id, &1);
+    assert_eq!(t.e.auths()[0].0, t.borrower);
+    t.e.set_auths(&[]);
+    assert!(t.loan.try_add_collateral(&id, &1).is_err());
+    assert!(t.loan.try_pay_down(&id, &1).is_err());
+}
+
+#[test]
+fn part_payments_a_lender_cannot_receive_add_up() {
+    let t = setup();
+    let id = t.open(60);
+    let cash_admin = StellarAssetClient::new(&t.e, &t.cash.address);
+    cash_admin.set_authorized(&t.lender, &false);
+    t.loan.pay_down(&id, &5);
+    t.loan.pay_down(&id, &6);
+    t.loan.repay(&id);
+    assert_eq!(t.loan.get_owed(&id).unwrap().amount, 51);
+    cash_admin.set_authorized(&t.lender, &true);
+    t.loan.withdraw(&id);
+    assert_eq!((t.cash.balance(&t.lender), t.cash.balance(&t.loan.address)), (1_001, 0));
+}
+
+/// The registry itself guarantees the notice, whatever the lending app does.
+#[test]
+fn an_agent_cannot_enforce_early_without_the_notice_the_owner_signed() {
+    let t = setup();
+    let never = t.pledge(&t.lender, 30);
+    is_err(t.reg.try_give_notice(&never), PledgeError::NoEarlyEnforcement as u32);
+    let id = t.reg.pledge(&t.borrower, &t.fund.address, &t.lender, &t.lender, &30, &DUE, &50);
+    t.e.ledger().set_timestamp(10);
+    assert_eq!(t.reg.give_notice(&id), 60);
+    assert_eq!(t.e.auths()[0].0, t.lender);
+    t.e.ledger().set_timestamp(40);
+    assert_eq!(t.reg.give_notice(&id), 60); // asking again changes nothing
+    t.e.ledger().set_timestamp(60);
+    is_err(t.enf.try_enforce(&id, &t.lender, &30), PledgeError::NotYetEnforceable as u32);
+    t.reg.withdraw_notice(&id);
+    assert_eq!(t.e.auths()[0].0, t.lender);
+    t.e.ledger().set_timestamp(61);
+    is_err(t.enf.try_enforce(&id, &t.lender, &30), PledgeError::NotYetEnforceable as u32);
+    assert_eq!(t.reg.give_notice(&id), 111);
+    t.e.ledger().set_timestamp(112);
+    is_err(t.enf.try_enforce(&never, &t.lender, &30), PledgeError::NotYetEnforceable as u32);
+    assert_eq!(t.enf.enforce(&id, &t.lender, &30), 30);
+    t.e.set_auths(&[]);
+    assert!(t.reg.try_give_notice(&never).is_err());
+    assert!(t.reg.try_withdraw_notice(&never).is_err());
+}
+
+#[test]
+fn the_rules_must_leave_room_and_time_for_the_borrower() {
+    let good = Config {
+        max_ltv_bps: 8_500,
+        margin_ltv_bps: 9_000,
+        notice: 1,
+        penalty_bps: 100,
+        price_grace: 0,
+    };
+    let deploy = |c: Config| {
+        let t = setup();
+        let none: soroban_sdk::Vec<Feed> = vec![&t.e];
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            t.e.register(LoanContract, (&t.reg.address, &t.enf.address, c, none));
+        }))
+        .is_ok()
+    };
+    assert!(deploy(good.clone()));
+    assert!(!deploy(Config { margin_ltv_bps: 8_500, ..good.clone() }));
+    assert!(!deploy(Config { margin_ltv_bps: 10_001, ..good.clone() }));
+    assert!(!deploy(Config { notice: 0, ..good.clone() }));
 }
 
 #[test]
@@ -633,9 +893,23 @@ fn playground_only_touches_the_wallet_that_signs() {
     use demo_playground::{DemoPlayground, DemoPlaygroundClient, PlaygroundError};
     let t = setup();
     let cash = TokenClient::new(&t.e, &t.e.register(demo_cash::DemoCash, ()));
+    // Desks are deployed from uploaded code, which only exists on a network.
+    let market = demo_playground::Market {
+        registry: t.reg.address.clone(),
+        enforcer: t.enf.address.clone(),
+        loan_wasm: BytesN::from_array(&t.e, &[0; 32]),
+        oracle_wasm: BytesN::from_array(&t.e, &[0; 32]),
+        config: t.loan.get_config(),
+        cash_feed: Feed {
+            token: cash.address.clone(),
+            oracle: t.fx.address.clone(),
+            asset: Asset::Stellar(cash.address.clone()),
+            max_age: MAX_AGE,
+        },
+    };
     let play = DemoPlaygroundClient::new(
         &t.e,
-        &t.e.register(DemoPlayground, (&t.fund.address, &t.ident.address, &cash.address)),
+        &t.e.register(DemoPlayground, (&t.fund.address, &t.ident.address, &cash.address, market)),
     );
     let me = Address::generate(&t.e);
     assert!(t.ident.try_approve_holder(&me, &play.address).is_err());
@@ -656,7 +930,7 @@ fn playground_only_touches_the_wallet_that_signs() {
     play.set_freeze(&me, &10);
     assert_eq!(t.fund.get_frozen_tokens(&me), 10);
     // Lifting the freeze never touches a pledge.
-    t.reg.pledge(&me, &t.fund.address, &t.other, &t.other, &60, &DUE);
+    t.reg.pledge(&me, &t.fund.address, &t.other, &t.other, &60, &DUE, &0);
     play.set_freeze(&me, &0);
     assert_eq!(t.reg.pledged(&t.fund.address, &me), 60);
     t.e.set_auths(&[]);
@@ -677,7 +951,8 @@ fn republishing_restamps_but_never_changes_the_price() {
 /// Random calls from every role. After each one the books must still add up.
 fn fuzz(seeds: core::ops::Range<u64>) {
     // How often each path succeeded: accept, repay, full claim, partial claim, seizure.
-    let mut hits = [0u32; 5];
+    // Then: margin call, added shares, part payment, claim before the due date.
+    let mut hits = [0u32; 9];
     for seed in seeds {
         let t = setup();
         StellarAssetClient::new(&t.e, &t.cash.address).mint(&t.borrower, &10_000);
@@ -696,7 +971,12 @@ fn fuzz(seeds: core::ops::Range<u64>) {
             (x >> 8) % n
         };
         let (mut now, mut loans, mut liens, mut seized) = (0u64, std::vec::Vec::<BytesN<32>>::new(), std::vec![], false);
-        for step in 0..60 {
+        for step in 0..80 {
+            // Shares come back now and then, or most of a run would play with an empty wallet.
+            if t.free() < 30 {
+                let back = t.fund.balance(&t.other).min(40);
+                let _ = t.fund.try_transfer(&t.other, &t.borrower, &back);
+            }
             let n = rnd(60) as i128 + 1;
             // Mostly recent loans, so repay and claim usually meet an open one.
             let id = match loans.len() {
@@ -707,13 +987,47 @@ fn fuzz(seeds: core::ops::Range<u64>) {
                 let s = t.fund.get_frozen_tokens(&t.borrower);
                 t.free() - s
             };
-            match rnd(16) {
+            // The due date and the notice a claim has to respect.
+            let gate = || {
+                t.loan.get_loan(&id).and_then(|l| Some((l.terms.due, l.active.first()?.called_until)))
+            };
+            let claim = |now: u64, hits: &mut [u32; 9]| {
+                let gate = gate();
+                if t.loan.try_claim_default(&id).is_ok() {
+                    let (due, call) = gate.unwrap();
+                    assert!(now > due || now > call.unwrap(), "seed {seed} step {step}");
+                    hits[8] += (now <= due) as u32;
+                    hits[if t.loan.get_loan(&id).is_some() { 3 } else { 2 }] += 1;
+                }
+            };
+            match rnd(23) {
+                16 | 17 | 20 | 21 => {
+                    // The price falls and the lender reacts at once.
+                    t.nav(ONE * (45 + rnd(12) as i128) / 100, now);
+                    t.fx(CASH_ONE, now);
+                    hits[5] += t.loan.try_margin_call(&id).is_ok() as u32;
+                    if rnd(3) > 0 {
+                        now += NOTICE - 10 + rnd(40);
+                        t.e.ledger().set_timestamp(now);
+                        claim(now, &mut hits);
+                    }
+                }
+                18 => {
+                    let add = n / 6 + 1;
+                    let ok = t.loan.try_add_collateral(&id, &add).is_ok();
+                    hits[6] += ok as u32;
+                    assert!(!ok || add <= before_free, "seed {seed} step {step}");
+                }
+                19 => {
+                    hits[7] += t.loan.try_pay_down(&id, &(n / 3)).is_ok() as u32;
+                    let _ = t.loan.try_end_margin_call(&id);
+                }
                 0 => {
                     let ok = t.send(n);
                     assert_eq!(ok, n <= before_free, "seed {seed} step {step}");
                 }
                 1 => {
-                    let r = t.reg.try_pledge(&t.borrower, &t.fund.address, &t.other, &t.other, &n, &now);
+                    let r = t.reg.try_pledge(&t.borrower, &t.fund.address, &t.other, &t.other, &n, &now, &0);
                     if let Ok(Ok(l)) = r {
                         liens.push(l);
                     }
@@ -732,17 +1046,22 @@ fn fuzz(seeds: core::ops::Range<u64>) {
                     let _ =
                         t.fund.try_unfreeze_partial_tokens(&t.borrower, &(n / 3 + 1), &t.issuer);
                 }
-                6 if rnd(4) == 0 => {
+                6 if rnd(8) == 0 => {
                     let r = t.fund.try_forced_transfer(&t.borrower, &t.other, &(n / 6 + 1), &t.issuer);
                     seized |= r.is_ok();
                     hits[4] += r.is_ok() as u32;
                 }
                 7 | 8 => {
+                    // After a fall, most new loans still start at a normal price.
+                    if rnd(4) > 0 {
+                        t.nav(ONE, now);
+                        t.fx(CASH_ONE, now);
+                    }
                     let terms = Terms {
                         principal: n,
                         repay_amount: n + 1,
                         collateral_amount: n * 2,
-                        due: now + 100,
+                        due: now + 100 + rnd(300),
                         ..t.terms(1)
                     };
                     if let Ok(Ok(new)) = t.loan.try_offer(&terms) {
@@ -753,13 +1072,9 @@ fn fuzz(seeds: core::ops::Range<u64>) {
                 9 => {
                     hits[1] += t.loan.try_repay(&id).is_ok() as u32;
                 }
-                10 | 14 => {
-                    if t.loan.try_claim_default(&id).is_ok() {
-                        hits[if t.loan.get_loan(&id).is_some() { 3 } else { 2 }] += 1;
-                    }
-                }
+                10 | 14 => claim(now, &mut hits),
                 // The wallet is frozen down to a few tokens just before the claim.
-                15 => {
+                15 | 22 => {
                     let room = t.fund.balance(&t.borrower)
                         - t.fund.get_frozen_tokens(&t.borrower);
                     let _ = t.fund.try_freeze_partial_tokens(
@@ -769,9 +1084,7 @@ fn fuzz(seeds: core::ops::Range<u64>) {
                     );
                     now += 101;
                     t.e.ledger().set_timestamp(now);
-                    if t.loan.try_claim_default(&id).is_ok() {
-                        hits[if t.loan.get_loan(&id).is_some() { 3 } else { 2 }] += 1;
-                    }
+                    claim(now, &mut hits);
                     let _ = t.fund.try_unfreeze_partial_tokens(
                         &t.borrower,
                         &t.fund.get_frozen_tokens(&t.borrower),
@@ -808,9 +1121,13 @@ fn fuzz(seeds: core::ops::Range<u64>) {
                         None => waiting += l.terms.principal,
                         Some(a) => {
                             // Every open loan still has its pledge, with something in it.
-                            assert!(t.reg.get_lien(&a.lien_id).is_some());
-                            assert!(a.debt > 0);
-                            open_liens += 1;
+                            assert!(a.lien_ids.iter().all(|x| t.reg.get_lien(&x).is_some()));
+                            assert!(a.debt > 0 && !a.lien_ids.is_empty());
+                            open_liens += a.lien_ids.len() as usize;
+                            // The registry and the loan agree on whether a call is open.
+                            for x in a.lien_ids.iter() {
+                                assert_eq!(t.reg.get_lien(&x).unwrap().early_after, a.called_until);
+                            }
                         }
                     }
                 }

@@ -1,23 +1,42 @@
 == 0. Start with exactly 1,000,000 shares
-PASS  issuer tops up  tx=2c3fea1c0409b21051f18042a5900d656ee680d7c317a13a6a5462d1ad4e5892
+PASS  issuer tops up  tx=aca54afa56a74d2b511a4350af9097d149e34be70bb7e3700776638274d56989
 == 1. Borrow: 600,000 of 1,000,000 shares pledged, none leave the wallet
-PASS  lender offers loan A  tx=29145d40690b158e0a6d09ecd3329dc70d7b024e9cce65ac6cb83ea945edf926
-PASS  borrower accepts loan A  tx=c380e47c3ab71c03d464cad09dfa47fa512748666947fe4fbc69baa1748e7925
+PASS  lender offers loan A  tx=1c1964d15ecc46b877612ff37a66e3b55110c095d627d041aed56fe537e8958a
+PASS  borrower accepts loan A  tx=445a86269a358437249f76339e39c65bad071e3d25888ca37c2233cda472f79b
 PASS  borrower still holds all shares = "10000000000000"
 PASS  moving 410,000 shares (only 400,000 are free)  refused with error #7
-PASS  moving 50,000 free shares  tx=e3d094907b9ad20a217d087f3c33b2ebdee475ff5ec1980db2713a46c4383b10
+PASS  moving 50,000 free shares  tx=374dc4b68bdbac920dba6580c9130069c7b042cd173018426105f1d8d15ec5cd
 PASS  lender claiming before the due date  refused with error #3
 == 2. Repay: everything unlocks
-PASS  repay loan A  tx=6855ebe1139246598de2cc5b0544248b01c3305f41a1593807b4e16ac5de6dff
+PASS  repay loan A  tx=b9e0308fa2142ccfee3a789c101162953e684313b7164f2f70c7bdbf7ab8f21b
 PASS  pledged amount = "0"
-PASS  moving 380,000 shares, more than was free during the loan  tx=997e9b66130772b9ead8c2a7455e4510d0bf424bb1abced646bf1471c7226b42
+PASS  moving 360,000 shares, more than was free during the loan  tx=e9152924368e9925d07bcf9c126596409c2c4ebf35484e4a11362de68d2f244f
 == 3. Default: lender gets shares worth the debt, the rest unlocks
-PASS  lender offers loan B  tx=d011c2375e43b7d16998135d6ad89d462290470b00a78f3702a344f0f97bb7a4
-PASS  borrower accepts loan B  tx=106dd0d2745c6364f67ceb686732fb09f81b5346c3a1f5c976530857d9dfd5a7
-PASS  lender claims after the due date  tx=7f028ae64d00a4af43e9e9c4eaf04d676f2c9a1ec3870ed5daa09c6e79389d19
-PASS  lender received exactly that = "10101964729736"
-PASS  borrower keeps every other share = "648980615530"
-shares paid 505,101.94 of 570,000 pledged, expected 505,101.94 at USDC $0.99970
+PASS  lender offers loan B  tx=ca97adbedee0cbbab646a42dfa706ca43e5033b7bd044824223da31c0142a3bf
+PASS  borrower accepts loan B  tx=52d1fdbe5777fb5dd34cf7d55e1848f38807bb07e89be231835c015fe6f6b0e3
+PASS  lender claims after the due date  tx=92ac66c54250ed2e453bb742e2b31ad7e4de8dcad809ac725af33166339fbcf5
+PASS  lender received exactly that = "5051002816886"
+PASS  borrower keeps every other share = "848997183114"
+shares paid 505,100.28 of 590,000 pledged, expected 505,100.28 at USDC $0.99970
 PASS  payout matches an independent calculation (within 2%, the price can tick)
 PASS  pledged amount = "0"
+== 4. Margin call: the price falls to $0.92, the borrower adds shares
+PASS  issuer tops up  tx=be98b6e546cd225b80bce6ffd870206377e86a2a525fb1348d35d46fa7679dc5
+PASS  lender offers loan C  tx=e0049a276924d5adf81ab63568be318a2d736bf688af40a68384c2a4ac38fea5
+PASS  borrower accepts loan C  tx=6f557372821c680cd32e8253cada155275ede15af0774e743aad005c90476734
+PASS  margin call at $1.00  refused with error #11
+PASS  fund price is now $0.92  tx=39c728fe2fd14330de6e516230bbfc8dbc94683831134c70677195e723cac38b
+PASS  margin call  tx=f95d95e457d2f4d8a1628110775e7a6e32ed478592451cd055ec38cf88aed0f3
+PASS  lender claiming during the notice  refused with error #3
+PASS  adding 10,000 shares, too few  refused with error #8
+PASS  borrower adds 40,000 shares  tx=56c018a89bcf7eb233ecafe8e2b58ee12bb42d7b04bc7dbffc85cac9d0cbef21
+PASS  pledged amount = "6400000000000"
+== 5. The price falls to $0.84 and nobody answers: the lender collects a day early
+PASS  fund price is now $0.84  tx=db112b2a98058ae45e60b2cfc9cdb7eb178d13b12088e301e17b6237270f3dc2
+PASS  second margin call  tx=675be711090afc9518dc2a5f090d5fa119ef64b9f3a426ee43695916fc5198f3
+PASS  lender claims after the notice  tx=2cb984a82884bf9c2018266ab1b46c767222126555f63b78a61f5c8a66d1e53b
+shares paid 601,301.88 of 640,000 pledged, expected 601,309.86 at $0.84
+PASS  payout matches an independent calculation (within 2%)
+PASS  pledged amount = "0"
+PASS  fund price is now $1.00  tx=e5ce22102492bdcd2269246badf11634c4dbbbab148035c99aba566e56782251
 ALL PASSED

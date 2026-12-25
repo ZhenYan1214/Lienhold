@@ -19,6 +19,11 @@ pub struct Lien {
     pub pledged_at: u64,
     /// Enforcement is refused until the ledger time is past this (unix seconds).
     pub enforceable_after: u64,
+    /// How many seconds the owner has to react when the agent wants to enforce before
+    /// that. Fixed by the owner's signature. 0 means never before that.
+    pub notice: u64,
+    /// Set while such a notice runs: enforcement is also allowed past this time.
+    pub early_after: Option<u64>,
 }
 
 #[contractclient(name = "RegistryClient")]
@@ -31,7 +36,10 @@ pub trait Registry {
         agent: Address,
         amount: i128,
         enforceable_after: u64,
+        notice: u64,
     ) -> BytesN<32>;
+    fn give_notice(e: Env, lien_id: BytesN<32>) -> u64;
+    fn withdraw_notice(e: Env, lien_id: BytesN<32>);
     fn release(e: Env, lien_id: BytesN<32>, amount: i128);
     fn consume(e: Env, lien_id: BytesN<32>, amount: i128) -> i128;
     fn get_lien(e: Env, lien_id: BytesN<32>) -> Option<Lien>;
@@ -52,6 +60,35 @@ pub trait Enforcer {
 pub enum Asset {
     Stellar(Address),
     Other(Symbol),
+}
+
+/// Where one token's price comes from. Fixed when the loan contract is deployed.
+#[contracttype]
+#[derive(Clone)]
+pub struct Feed {
+    pub token: Address,
+    pub oracle: Address,
+    pub asset: Asset,
+    /// Oldest price accepted, in seconds. A daily fund price needs more than a market.
+    pub max_age: u64,
+}
+
+/// The loan contract's rules. Fixed when it is deployed, so both sides know them.
+#[contracttype]
+#[derive(Clone)]
+pub struct Config {
+    /// Highest debt when a loan starts, as a share of what the pledge is worth. A margin
+    /// call ends once the loan is back at this level.
+    pub max_ltv_bps: u32,
+    /// Above this level the lender may make a margin call.
+    pub margin_ltv_bps: u32,
+    /// Seconds the borrower has to answer a margin call.
+    pub notice: u64,
+    /// Extra the lender gets in a default, on top of the debt.
+    pub penalty_bps: u32,
+    /// If prices stay unavailable this long after the due date, the price from the
+    /// start of the loan is used, so a dead oracle cannot trap the lender forever.
+    pub price_grace: u64,
 }
 
 /// SEP-40 price record.

@@ -27,6 +27,12 @@ impl DemoOracle {
         e.storage().persistent().set(&Key::Price(asset), &PriceData { price, timestamp });
     }
 
+    /// Sets the price as of now. The time is not an argument, so a transaction signed a
+    /// few seconds ago is still valid when it runs.
+    pub fn publish(e: &Env, asset: Asset, price: i128) {
+        Self::set_price(e, asset, price, e.ledger().timestamp());
+    }
+
     /// Demo only: anyone can restamp the current price with the ledger's time, so the
     /// public demo keeps working. It cannot change the price.
     pub fn republish(e: &Env, asset: Asset) {

@@ -26,9 +26,11 @@ send() { echo transfer --from "$BORROWER" --to "$OTHER" --amount "$1"; }
 
 M=10000000000000
 say "== 0. Start with exactly 1,000,000 shares"
+top_up() {
 N=$(view "$TOKEN" balance --account "$BORROWER" | tr -d '"')
 if [ "$N" -lt $M ]; then ok "issuer tops up" issuer "$TOKEN" mint --to "$BORROWER" --amount $((M-N)) --operator "$ISSUER"
-elif [ "$N" -gt $M ]; then ok "issuer burns extra" issuer "$TOKEN" burn --user_address "$BORROWER" --amount $((N-M)) --operator "$ISSUER"; fi
+elif [ "$N" -gt $M ]; then ok "issuer burns extra" issuer "$TOKEN" burn --user_address "$BORROWER" --amount $((N-M)) --operator "$ISSUER"; fi; }
+top_up
 say "== 1. Borrow: 600,000 of 1,000,000 shares pledged, none leave the wallet"
 ok "lender offers loan A" lender "$LOAN" offer --terms "$(terms 6000000000000 $(($(date +%s)+86400)))"; A=$RET
 ok "borrower accepts loan A" borrower "$LOAN" accept --id "$A"
@@ -39,10 +41,10 @@ refused "lender claiming before the due date" 3 lender "$LOAN" claim_default --i
 say "== 2. Repay: everything unlocks"
 ok "repay loan A" borrower "$LOAN" repay --id "$A"
 want "pledged amount" '"0"' "$REG" pledged --token "$TOKEN" --owner "$BORROWER"
-ok "moving 380,000 shares, more than was free during the loan" borrower "$TOKEN" $(send 3800000000000)
+ok "moving 360,000 shares, more than was free during the loan" borrower "$TOKEN" $(send 3600000000000)
 say "== 3. Default: lender gets shares worth the debt, the rest unlocks"
 DUE=$(($(date +%s)+35))
-ok "lender offers loan B" lender "$LOAN" offer --terms "$(terms 5700000000000 $DUE)"; B=$RET
+ok "lender offers loan B" lender "$LOAN" offer --terms "$(terms 5900000000000 $DUE)"; B=$RET
 ok "borrower accepts loan B" borrower "$LOAN" accept --id "$B"
 L0=$(view "$TOKEN" balance --account "$LENDER" | tr -d '"')
 while [ "$(date +%s)" -le $((DUE+8)) ]; do sleep 2; done
@@ -50,9 +52,32 @@ USD=$(view "$REFLECTOR" lastprice --asset '{"Other":"USDC"}' | grep -oE '"price"
 ok "lender claims after the due date" lender "$LOAN" claim_default --id "$B"
 PAID=$(tr -d '"' <<<"$RET")
 want "lender received exactly that" "\"$((L0+PAID))\"" "$TOKEN" balance --account "$LENDER"
-want "borrower keeps every other share" "\"$((5700000000000-PAID))\"" "$TOKEN" balance --account "$BORROWER"
+want "borrower keeps every other share" "\"$((5900000000000-PAID))\"" "$TOKEN" balance --account "$BORROWER"
 # Worked out again outside the contract: 500,250 dollars at Reflector's USDC price plus 1%, shares at $1.
-if python3 -c "import sys; p,x=int('$PAID'),int('$USD'); w=5002500000000*x*1.01/1e14; print(f'shares paid {p/1e7:,.2f} of 570,000 pledged, expected {w/1e7:,.2f} at USDC \${x/1e14:.5f}'); sys.exit(abs(p-w)/w>0.02)" | tee -a "$OUT"
+if python3 -c "import sys; p,x=int('$PAID'),int('$USD'); w=5002500000000*x*1.01/1e14; print(f'shares paid {p/1e7:,.2f} of 590,000 pledged, expected {w/1e7:,.2f} at USDC \${x/1e14:.5f}'); sys.exit(abs(p-w)/w>0.02)" | tee -a "$OUT"
 then say "PASS  payout matches an independent calculation (within 2%, the price can tick)"; else say "FAIL  payout"; FAIL=1; fi
 want "pledged amount" '"0"' "$REG" pledged --token "$TOKEN" --owner "$BORROWER"
+say "== 4. Margin call: the price falls to \$0.92, the borrower adds shares"
+nav() { ok "fund price is now \$$1.$2" issuer "$NAV" publish --asset "{\"Stellar\":\"$TOKEN\"}" --price $((10#$1$2))000000000000; }
+top_up
+DAY=$(($(date +%s)+86400))
+ok "lender offers loan C" lender "$LOAN" offer --terms "$(terms 6000000000000 $DAY)"; C=$RET
+ok "borrower accepts loan C" borrower "$LOAN" accept --id "$C"
+refused "margin call at \$1.00" 11 lender "$LOAN" margin_call --id "$C"
+nav 0 92
+ok "margin call" lender "$LOAN" margin_call --id "$C"
+refused "lender claiming during the notice" 3 lender "$LOAN" claim_default --id "$C"
+refused "adding 10,000 shares, too few" 8 borrower "$LOAN" add_collateral --id "$C" --amount 100000000000
+ok "borrower adds 40,000 shares" borrower "$LOAN" add_collateral --id "$C" --amount 400000000000
+want "pledged amount" '"6400000000000"' "$REG" pledged --token "$TOKEN" --owner "$BORROWER"
+say "== 5. The price falls to \$0.84 and nobody answers: the lender collects a day early"
+nav 0 84
+ok "second margin call" lender "$LOAN" margin_call --id "$C"; UNTIL=$(tr -d '"' <<<"$RET")
+while [ "$(date +%s)" -le $((UNTIL+8)) ]; do sleep 2; done
+ok "lender claims after the notice" lender "$LOAN" claim_default --id "$C"
+PAID=$(tr -d '"' <<<"$RET")
+if python3 -c "import sys; p,x=int('$PAID'),int('$USD'); w=5002500000000*x*1.01/0.84e14; print(f'shares paid {p/1e7:,.2f} of 640,000 pledged, expected {w/1e7:,.2f} at \$0.84'); sys.exit(abs(p-w)/w>0.02)" | tee -a "$OUT"
+then say "PASS  payout matches an independent calculation (within 2%)"; else say "FAIL  payout"; FAIL=1; fi
+want "pledged amount" '"0"' "$REG" pledged --token "$TOKEN" --owner "$BORROWER"
+nav 1 00
 [ $FAIL = 0 ] && say "ALL PASSED" || { say "SOMETHING FAILED"; exit 1; }

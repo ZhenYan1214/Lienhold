@@ -21,20 +21,24 @@ export async function steady(work) {
 }
 
 const specs = {};
+/** A visitor's own loan contract and price feed run the same code as the published ones. */
+export function useDesk(desk) {
+  specs[desk.loan] = specFor(C.LOAN);
+  specs[desk.oracle] = specFor(C.NAV);
+}
+/** The contract's own interface is read from the chain once, then reused. */
+function specFor(id) {
+  const found = (specs[id] ??= steady(() => S.contract.Client.from({ contractId: id, rpcUrl: RPC, networkPassphrase: PASS })).then((c) => c.spec));
+  found.catch(() => delete specs[id]);
+  return found;
+}
 async function client(id, key) {
   const opts = { contractId: id, rpcUrl: RPC, networkPassphrase: PASS };
   if (key) {
     const signer = S.contract.basicNodeSigner(key, PASS);
     Object.assign(opts, { publicKey: key.publicKey(), signTransaction: signer.signTransaction });
   }
-  // The contract's own interface is read from the chain once, then reused.
-  specs[id] ??= S.contract.Client.from({ contractId: id, rpcUrl: RPC, networkPassphrase: PASS }).then((c) => c.spec);
-  try {
-    return new S.contract.Client(await specs[id], opts);
-  } catch (e) {
-    delete specs[id];
-    throw e;
-  }
+  return new S.contract.Client(await specFor(id), opts);
 }
 
 /** A contract said no. `code` is its error number and `from` the contract that raised it. */
@@ -139,19 +143,19 @@ export const isProtected = () => read(C.REG, "is_protected", { token: C.TOKEN })
 export const validAddress = (a) => S.StrKey.isValidEd25519PublicKey(a) || S.StrKey.isValidContract(a);
 
 /** Reads everything the demo shows, in parallel. */
-export async function snapshot(borrower, banks, loans) {
+export async function snapshot(borrower, banks, loans, loanApp) {
   const bank = async (b) => {
     const [shares, cash, loan] = await Promise.all([
       read(C.TOKEN, "balance", { account: banks[b] }),
       read(C.CASH, "balance", { account: banks[b] }),
-      loans[b] ? read(C.LOAN, "get_loan", { id: fromHex(loans[b]) }) : undefined,
+      loans[b] ? read(loanApp, "get_loan", { id: fromHex(loans[b]) }) : undefined,
     ]);
     return { shares, cash, loan };
   };
   const [w, cash, quote, A, B] = await Promise.all([
     wallet(borrower),
     read(C.CASH, "balance", { account: borrower }),
-    read(C.LOAN, "get_quote", { collateral: C.TOKEN, cash: C.CASH }),
+    read(loanApp, "get_quote", { collateral: C.TOKEN, cash: C.CASH }),
     bank("A"),
     bank("B"),
   ]);

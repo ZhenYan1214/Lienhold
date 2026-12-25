@@ -31,10 +31,16 @@ TOKEN=$(cat "$T/TOKEN") ENF=$(cat "$T/ENF") CASH=$(cat "$T/CASH")
 # Test dollars are priced with Reflector's live USDC feed on testnet. The demo fund has
 # no market, so its price comes from the demo oracle.
 REFLECTOR=CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63
-dep PLAY other demo_playground --token "$TOKEN" --identity "$IDENT" --cash "$CASH" &
+# A loan may start at up to 85%. Above 90% the lender may make a margin call, and the
+# borrower then has two minutes, so that a demo does not take a day.
+CONFIG='{"max_ltv_bps":8500,"margin_ltv_bps":9000,"notice":120,"penalty_bps":100,"price_grace":259200}'
+FEED="{\"token\":\"$CASH\",\"oracle\":\"$REFLECTOR\",\"asset\":{\"Other\":\"USDC\"},\"max_age\":1800}"
+hash() { sha256sum "$W/$1.wasm" | cut -d' ' -f1; }
+dep PLAY other demo_playground --token "$TOKEN" --identity "$IDENT" --cash "$CASH" \
+  --market "{\"registry\":\"$REG\",\"enforcer\":\"$ENF\",\"loan_wasm\":\"$(hash loan)\",\"oracle_wasm\":\"$(hash demo_oracle)\",\"config\":$CONFIG,\"cash_feed\":$FEED}" &
 dep LOAN lender loan --registry "$REG" --enforcer "$ENF" \
-  --config '{"max_ltv_bps":9000,"penalty_bps":100,"price_grace":259200}' \
-  --feeds "[{\"token\":\"$TOKEN\",\"oracle\":\"$NAV\",\"asset\":{\"Stellar\":\"$TOKEN\"},\"max_age\":345600},{\"token\":\"$CASH\",\"oracle\":\"$REFLECTOR\",\"asset\":{\"Other\":\"USDC\"},\"max_age\":1800}]" &
+  --config "$CONFIG" \
+  --feeds "[{\"token\":\"$TOKEN\",\"oracle\":\"$NAV\",\"asset\":{\"Stellar\":\"$TOKEN\"},\"max_age\":345600},$FEED]" &
 par
 LOAN=$(cat "$T/LOAN") PLAY=$(cat "$T/PLAY")
 cat > deployments/testnet.env <<X

@@ -18,6 +18,12 @@ data = {
         "repay": tx("repay loan A"),
         "claim": tx("lender claims after the due date"),
     },
+    "margin": {
+        "fall": tx("fund price is now $0.92"),
+        "call": tx("margin call"),
+        "add": tx("borrower adds 40,000 shares"),
+        "claim": tx("lender claims after the notice"),
+    },
     "wizard": {
         "pledge": after("Borrower pledges 600,000"),
         "free": after("Free shares still move"),

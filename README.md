@@ -7,24 +7,25 @@ OpenZeppelin's RWA token (SEP-57) as a compliance module. It records **which len
 pledge is for and **how much** is pledged. The pledged part cannot move. The rest can.
 
 **[Try the live demo](https://zhenyan1214.github.io/Lienhold/)** (no wallet, about two minutes) ·
-**[Watch it](https://zhenyan1214.github.io/Lienhold/demo.mp4)** (60 seconds, no sound, network waits sped up) ·
+**[Watch it](https://zhenyan1214.github.io/Lienhold/demo.mp4)** (80 seconds, no sound, network waits sped up) ·
 **[See the proof](https://zhenyan1214.github.io/Lienhold/proof.html)** (read from testnet as you open it)
 
-![One wallet, 1,000,000 shares. 600,000 are pledged to Bank A, 250,000 to Bank B, and sending 160,000 is refused because only 150,000 are free](docs/demo.jpg)
+![One wallet, 1,000,000 shares: 600,000 pledged to Bank A, 250,000 to Bank B, 150,000 free. The fund price fell to $0.91, so Bank A can make a margin call](docs/demo.jpg)
 
 Testnet prototype, not audited. The fund, its price and the dollars are test assets.
 
 ## Check it yourself
 
 1. **[Open the demo](https://zhenyan1214.github.io/Lienhold/)** and press *Try the live
-   demo*. Offer a loan as Bank A, accept it, then send one lot more than is free.
+   demo*. Offer a loan as Bank A, accept it, then send one lot more than is free. As the
+   issuer, lower the fund price to $0.91 and see the margin call.
 2. **[Open the proof page](https://zhenyan1214.github.io/Lienhold/proof.html).** It asks
    testnet about each claim, and tries a forbidden transfer on a real wallet.
 3. **Read the logs.** [`wizard-run.txt`](deployments/wizard-run.txt) installs Lienhold on
    a token made by OpenZeppelin's [RWA Wizard](https://github.com/OpenZeppelin/rwa-wizard),
    with its code unchanged. [`testnet-run.txt`](deployments/testnet-run.txt) is the full
    loan story. Both list transaction hashes.
-4. **Run the tests:** `cargo test` (42 tests; 8 of them play 25 random games each).
+4. **Run the tests:** `cargo test` (55 tests; 8 of them play 25 random games each).
 
 ## The problem
 
@@ -75,7 +76,10 @@ holder signs a pledge ──► pledge-registry ◄── token asks before ever
 2. **The holder signs a pledge**: how much, for whom, until when. The same signature
    lets the enforcer settle a default.
 3. **The token refuses** any transfer or burn that would touch pledged shares.
-4. **Anyone can check a wallet** with `liens_of`, `pledged` and `coverage`, the way a
+4. **If the shares lose value**, the lender can make a margin call. The borrower adds
+   shares or pays part of the debt. Only if the agreed time runs out can the lender
+   collect before the due date.
+5. **Anyone can check a wallet** with `liens_of`, `pledged` and `coverage`, the way a
    bank runs a lien search.
 
 | | Move to a vault | Move to a special account | Issuer freeze | Lienhold |
@@ -93,7 +97,7 @@ holder signs a pledge ──► pledge-registry ◄── token asks before ever
 | Fund issuer | A share its investors can borrow against, with every issuer control still in place | Adds one module |
 | Holder | Cash without selling or moving shares | Signs one pledge |
 | Lender | A public claim nobody can pledge twice, and a way to collect | Checks the wallet, then lends |
-| Lending app | The lock and the default path ready-made | Calls `pledge`, `release` and `enforce` |
+| Lending app | The lock and the default path ready-made | Calls `pledge`, `release`, `give_notice` and `enforce` |
 
 ## What is in the repo
 
@@ -101,7 +105,7 @@ holder signs a pledge ──► pledge-registry ◄── token asks before ever
 | --- | --- |
 | `pledge-registry` | The module. Records pledges and rejects transfers and burns that would dip into them |
 | `enforcer` | Moves a pledge that is due to where its agent says. No admin |
-| `loan` | Example lender app: offer, accept, repay, claim default. Never holds the shares. No admin |
+| `loan` | Example lender app: offer, accept, margin call, repay, claim default. Never holds the shares. No admin |
 | `demo-token`, `demo-compliance` | Adapted from OpenZeppelin stellar-contracts v0.8.0 |
 | `demo-cash`, `demo-oracle`, `demo-identity`, `demo-playground` | Stand-ins for dollars, the fund's price, identity checks and the issuer, so a visitor can play every role. Never use them in production |
 
@@ -117,7 +121,12 @@ an **agent** (who may release or enforce: the bank itself, or a contract such as
 - Revoking the enforcer's allowance does not free pledged shares.
 - Users never write the same storage entry, so many can pledge in the same ledger.
 - The example loan needs fresh prices from SEP-40 oracles (the dollar side is
-  Reflector's live USDC feed) and lends at most 90% of the shares' value.
+  Reflector's live USDC feed) and lends at most 85% of the shares' value.
+- Above 90% the lender may make a margin call. It ends once the loan is back at 85%,
+  through more shares, a part payment or a better price.
+- No one can collect early without the notice the holder signed with the pledge. The
+  registry enforces this itself, so a lending app cannot skip it.
+- Shares added later rank after pledges other lenders already have.
 - On default the lender gets the debt plus 1% in shares. A bad price stops a claim; after
   3 days without a good one, the price from the loan's start is used.
 - A lender who cannot receive cash cannot block repayment. The cash waits for it.
@@ -131,8 +140,9 @@ an **agent** (who may release or enforce: the bank itself, or a contract such as
   The allowance also ends after five to six months and does not follow a wallet recovery.
 - **SEP-57 tokens only.** The standard is a draft, and many assets on Stellar today are
   classic assets, which cannot call a module.
-- **No margin calls.** If the shares lose value before the due date, the lender bears
-  the loss beyond the pledge.
+- **A margin call takes time.** If the price crashes during the notice, or the borrower
+  does not answer and the shares are worth less than the debt, the lender bears the
+  difference. The demo gives two minutes; a real loan would give hours or days.
 - **The fund's price is set by a demo contract.** A real fund would need its own feed.
 - **This is not legal advice.** Whether a pledge here gives a lender legal control
   depends on the fund's terms and the law that applies.
@@ -142,7 +152,7 @@ an **agent** (who may release or enforce: the bank itself, or a contract such as
 
 - Offer the module to OpenZeppelin's library, next to its other compliance modules.
 - Ask one issuer and one lender to review the rules before anything else is built.
-- Margin calls, then an audit.
+- An audit.
 
 ## Run it yourself
 
@@ -150,7 +160,8 @@ an **agent** (who may release or enforce: the bank itself, or a contract such as
 cargo test
 ./scripts/deploy.sh    # throwaway testnet keys in the Stellar CLI keystore; writes web/config.js
 ./scripts/setup.sh     # what the issuer does once
-./scripts/demo.sh      # borrow, repay and default on testnet
+./scripts/demo.sh      # borrow, repay, default and margin calls on testnet
+./scripts/limits.sh    # what the heaviest calls cost, next to the network's limits
 python -m http.server 4173 --bind 127.0.0.1 --directory web   # the page, at localhost:4173
 ./scripts/sample.sh    # leaves two open pledges for the web page's wallet check
 python scripts/proof.py  # refreshes the proof page from the run logs

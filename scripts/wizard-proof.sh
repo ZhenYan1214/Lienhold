@@ -29,7 +29,7 @@ REG=$(awk '/^Registry/{print $2}' <<<"$OUT") ENF=$(awk '/^Enforcer/{print $2}' <
 ck "module is active" "$(awk '/^Protected/{print $2}' <<<"$OUT")" true
 S=$(bal "$B")
 echo "== Borrower pledges 600,000"
-R=$(tx borrower "$REG" pledge --owner "$B" --token "$TOKEN" --secured_party "$L" --agent "$L" --amount 600000 --enforceable_after $(($(date +%s) + 25)))
+R=$(tx borrower "$REG" pledge --owner "$B" --token "$TOKEN" --secured_party "$L" --agent "$L" --amount 600000 --enforceable_after $(($(date +%s) + 25)) --notice 0)
 ID=$(tail -1 <<<"$R" | tr -d '"'); link "$R"
 ck "shares did not leave the wallet" "$(bal "$B")" "$S"
 echo "== Moving one more than is free is refused"
