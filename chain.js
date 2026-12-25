@@ -5,6 +5,21 @@ const RPC = "https://soroban-testnet.stellar.org";
 const PASS = S.Networks.TESTNET;
 export const UNIT = 10_000_000n;
 
+const server = new S.rpc.Server(RPC);
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+/** Public testnet servers drop a request now and then. Only for work that is safe to repeat. */
+export async function steady(work) {
+  for (let i = 0; ; i++) {
+    try {
+      return await work();
+    } catch (e) {
+      if (e instanceof Refused || i === 4) throw e;
+      await sleep(500 * 2 ** i);
+    }
+  }
+}
+
 const specs = {};
 async function client(id, key) {
   const opts = { contractId: id, rpcUrl: RPC, networkPassphrase: PASS };
@@ -54,19 +69,45 @@ function check(tx) {
   return tx;
 }
 
-export async function read(id, method, args) {
-  return check(await (await client(id))[method](args)).result;
+export const read = (id, method, args) =>
+  steady(async () => check(await (await client(id))[method](args)).result);
+
+/**
+ * Submits one signed transaction and waits until its fate is certain. Sending the same
+ * signed transaction again is harmless: the network runs it once at most.
+ */
+async function settle(signed) {
+  const hash = toHex(signed.hash());
+  const expires = Number(signed.timeBounds.maxTime);
+  let sent = false, unsure = false;
+  for (;;) {
+    try {
+      if (!sent) {
+        const { status } = await server.sendTransaction(signed);
+        // After a lost answer, an error can mean that the first try already went through.
+        if (status === "ERROR" && !unsure) return { hash, status: "FAILED" };
+        sent = status !== "TRY_AGAIN_LATER";
+      }
+      const r = await server.getTransaction(hash);
+      if (r.status !== "NOT_FOUND") return { hash, status: r.status, value: r.returnValue };
+      if (Number(r.latestLedgerCloseTime) > expires) return { hash, status: "FAILED" };
+    } catch (e) {
+      unsure = true;
+      if (Date.now() / 1000 > expires + 30) throw e;
+    }
+    await sleep(800);
+  }
 }
 
 export async function send(key, id, method, args) {
   // A transaction is built on the state of a moment ago. If someone else changed that
-  // state first (a new price, say), the network rejects it whole, so it is safe to retry.
+  // state first (a new price, say), the network rejects it whole, so it is safe to rebuild.
   for (let left = 1; ; left--) {
-    const tx = check(await (await client(id, key))[method](args, { timeoutInSeconds: 60 }));
-    const sent = await tx.signAndSend();
-    if (sent.getTransactionResponse?.status === "SUCCESS")
-      return { result: sent.result, hash: sent.sendTransactionResponse.hash };
-    if (sent.getTransactionResponse?.status !== "FAILED" || !left) throw new Error(`transaction ${sent.sendTransactionResponse?.hash}`);
+    const tx = await steady(async () => check(await (await client(id, key))[method](args, { timeoutInSeconds: 60 })));
+    await tx.sign();
+    const { hash, status, value } = await settle(tx.signed);
+    if (status === "SUCCESS") return { hash, result: value && tx.options.parseResultXdr(value) };
+    if (!left) throw new Error(`transaction ${hash}`);
   }
 }
 
@@ -76,10 +117,12 @@ export const fromHex = (hex) => Uint8Array.from(hex.match(/../g), (h) => parseIn
 export const newKey = () => S.Keypair.random();
 export const loadKey = (secret) => S.Keypair.fromSecret(secret);
 
-export async function fund(key) {
-  const r = await fetch(`https://friendbot.stellar.org/?addr=${encodeURIComponent(key.publicKey())}`);
-  if (!r.ok) throw new Error("friendbot");
-}
+export const fund = (key) =>
+  steady(async () => {
+    const r = await fetch(`https://friendbot.stellar.org/?addr=${encodeURIComponent(key.publicKey())}`);
+    // It also says no when an earlier try worked but its answer was lost.
+    if (!r.ok) await server.getAccount(key.publicKey());
+  });
 
 /** Every pledge on a wallet, as anyone can read it from the chain. */
 export async function wallet(owner) {

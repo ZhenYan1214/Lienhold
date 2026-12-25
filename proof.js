@@ -1,4 +1,4 @@
-import { C, UNIT, Refused, read, wallet, isProtected } from "./chain.js";
+import { C, UNIT, Refused, read, wallet, isProtected, steady } from "./chain.js";
 
 const P = window.PROOF;
 const EXPLORER = "https://stellar.expert/explorer/testnet";
@@ -22,12 +22,12 @@ const T = {
 };
 let lang = localStorage.getItem("lienhold-lang") ?? (navigator.language.startsWith("zh") ? "zh" : "en");
 
-const confirmed = async (hash) => {
+const confirmed = (hash) => steady(async () => {
   const r = await fetch(`https://horizon-testnet.stellar.org/transactions/${hash}`);
   if (r.status === 404) return false;
   if (!r.ok) throw new Error(`horizon ${r.status}`);
   return (await r.json()).successful === true;
-};
+});
 const sample = wallet(C.OTHER);
 sample.catch(() => {});
 /** Asks the network what would happen. Nothing is signed or sent. */
