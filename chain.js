@@ -93,7 +93,7 @@ async function settle(signed) {
         sent = status !== "TRY_AGAIN_LATER";
       }
       const r = await server.getTransaction(hash);
-      if (r.status !== "NOT_FOUND") return { hash, status: r.status, value: r.returnValue };
+      if (r.status !== "NOT_FOUND") return { hash, status: r.status, value: r.returnValue, ledger: r.ledger };
       if (Number(r.latestLedgerCloseTime) > expires) return { hash, status: "FAILED" };
     } catch (e) {
       unsure = true;
@@ -113,6 +113,30 @@ export async function send(key, id, method, args) {
     if (status === "SUCCESS") return { hash, result: value && tx.options.parseResultXdr(value) };
     if (!left) throw new Error(`transaction ${hash}`);
   }
+}
+
+/**
+ * Puts a refusal on the ledger. Wallets stop at the simulation, which leaves no trace.
+ * `allowed` is the same call with arguments that pass: it tells the network which
+ * entries the call touches. Then the real arguments go in, and the network says no itself.
+ */
+export async function sendAnyway(key, id, method, args, allowed) {
+  const { InvokeContractArgs, SorobanAuthorizationEntry, SorobanAuthorizedFunction, SorobanAuthorizedInvocation, SorobanCredentials } = S.xdr;
+  const tx = await steady(async () => check(await (await client(id, key))[method](allowed, { timeoutInSeconds: 60 })));
+  const scArgs = (await specFor(id)).funcArgsToScVals(method, args);
+  const call = new InvokeContractArgs({ contractAddress: S.Address.fromString(id).toScAddress(), functionName: method, args: scArgs });
+  const rootInvocation = new SorobanAuthorizedInvocation({
+    function: SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(call), subInvocations: [],
+  });
+  const auth = [new SorobanAuthorizationEntry({ credentials: SorobanCredentials.sorobanCredentialsSourceAccount(), rootInvocation })];
+  const signed = S.TransactionBuilder.cloneFrom(tx.built, { sorobanData: tx.simulationData.transactionData })
+    .clearOperations()
+    .addOperation(S.Operation.invokeContractFunction({ contract: id, function: method, args: scArgs, auth }))
+    .build();
+  signed.sign(key);
+  const { hash, status, ledger } = await settle(signed);
+  // Only a transaction that made it into a ledger and failed there proves anything.
+  return ledger && status === "FAILED" ? hash : null;
 }
 
 export const toHex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
