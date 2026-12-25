@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Checks the published claims against Stellar testnet. Needs only Python: no keys, no installs.
+
+1. The code each contract runs is the code in deployments/wasm.sha256. CI rebuilds this
+   repository on every push and fails if the result differs from that file by one byte.
+2. Every transaction in the run logs exists and ended the way the log says.
+"""
+import base64, json, pathlib, re, struct, sys, time, urllib.request
+from concurrent.futures import ThreadPoolExecutor
+
+root = pathlib.Path(__file__).resolve().parent.parent / "deployments"
+text = lambda name: (root / name).read_text(encoding="utf-8")
+bad = 0
+
+
+def get(url, body=None):
+    req = urllib.request.Request(url, json.dumps(body).encode() if body else None,
+                                 {"Content-Type": "application/json", "User-Agent": "lienhold-verify"})
+    for wait in (1, 2, 4, 8, None):
+        try:
+            return json.load(urllib.request.urlopen(req, timeout=20))
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return None
+            if wait is None: raise
+        except OSError:
+            if wait is None: raise
+        time.sleep(wait)
+
+
+def code_of(contract):
+    """SHA-256 of the wasm a contract runs, read from its ledger entry."""
+    raw = base64.b32decode(contract)[1:33]
+    # LedgerKey: contract data, contract address, instance key, persistent
+    key = struct.pack(">II", 6, 1) + raw + struct.pack(">II", 20, 1)
+    r = get("https://soroban-testnet.stellar.org", {"jsonrpc": "2.0", "id": 1, "method": "getLedgerEntries",
+            "params": {"keys": [base64.b64encode(key).decode()]}})
+    for entry in r["result"].get("entries") or []:
+        data = base64.b64decode(entry["xdr"])
+        at = data.find(struct.pack(">II", 19, 0))  # contract instance that runs uploaded wasm
+        if at >= 0:
+            return data[at + 8:at + 40].hex()
+
+
+def ended(tx):
+    r = get(f"https://horizon-testnet.stellar.org/transactions/{tx}")
+    return r and r["successful"]
+
+
+def report(ok, line):
+    global bad
+    bad += not ok
+    print("ok  " if ok else "BAD ", line)
+
+
+built = {name[:-5]: digest for digest, name in (l.split() for l in text("wasm.sha256").splitlines())}
+env = dict(l.split("=", 1) for l in text("testnet.env").splitlines())
+wizard = text("wizard-run.txt")
+runs = {"REG": "pledge_registry", "ENF": "enforcer", "LOAN": "loan", "TOKEN": "demo_token", "COMP": "demo_compliance",
+        "IDENT": "demo_identity", "NAV": "demo_oracle", "CASH": "demo_cash", "PLAY": "demo_playground"}
+contracts = [(env[k], wasm, "") for k, wasm in runs.items()]
+for label, wasm in (("Registry", "pledge_registry"), ("Enforcer", "enforcer")):
+    found = re.search(rf"^{label}\s+(C[A-Z2-7]{{55}})", wizard, re.M)
+    if found:
+        contracts.append((found[1], wasm, " (on the RWA Wizard token)"))
+
+log = [(m[2], m[1], "failed on the ledger" not in m[1])
+       for m in re.finditer(r"^PASS  (.+?)  tx=([0-9a-f]{64})", text("testnet-run.txt"), re.M)]
+log += [(h, "RWA Wizard run", True) for h in dict.fromkeys(re.findall(r"/tx/([0-9a-f]{64})", wizard))]
+
+with ThreadPoolExecutor(4) as pool:
+    for (c, wasm, where), code in zip(contracts, pool.map(code_of, [c[0] for c in contracts])):
+        report(code == built[wasm], f"{c} runs {wasm}{where}")
+    for (tx, label, want), got in zip(log, pool.map(ended, [l[0] for l in log])):
+        report(got is want, f"{tx[:12]}… {'succeeded' if got else 'failed' if got is False else 'not found'}: {label}")
+print("ALL CHECKS PASSED" if not bad else f"{bad} CHECKS FAILED")
+sys.exit(bad > 0)

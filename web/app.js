@@ -1,4 +1,4 @@
-import { C, UNIT, Refused, read, send, newKey, loadKey, fund, snapshot, useDesk, wallet, isProtected, validAddress, toHex, fromHex } from "./chain.js";
+import { C, UNIT, Refused, read, send, sendAnyway, newKey, loadKey, fund, snapshot, useDesk, wallet, isProtected, validAddress, toHex, fromHex } from "./chain.js";
 import { T } from "./text.js";
 
 const $ = (id) => document.getElementById(id);
@@ -97,6 +97,13 @@ function answer(b) {
   const cash = up(Number(debt) * (1 - START / (r * 1.001)), 1000n * UNIT);
   return { shares: shares <= free() ? shares : null, cash: min(cash, debt - 1n) };
 }
+/** Whole lots a loan no longer needs, or null if there are too few to bother. */
+function spare(b) {
+  const r = ratio(b), held = Number(heldFor(b));
+  if (!r || callLeft(b) !== null || overdue(b)) return null;
+  const n = (BigInt(Math.floor(held - (held * r * 1.001) / START)) / LOT) * LOT;
+  return n >= 2n * LOT ? n : null;
+}
 /** Shares that cover a debt plus the 1% penalty at today's prices. */
 function sharesFor(debt) {
   const q = s.snap.quote;
@@ -141,7 +148,7 @@ async function act(name, args, work) {
     note({ ev, args: evArgs, hash });
   } catch (e) {
     console.error(e);
-    note({ no: name.split(" ")[0], args, why: reason(e), refused: e instanceof Refused });
+    note({ no: name.split(" ")[0], args, why: reason(e), refused: e instanceof Refused, hash: e.hash });
   }
   try {
     await refresh();
@@ -241,6 +248,13 @@ const addShares = (b, n) =>
     return { hash: r.hash, ev: "add", evArgs: [fmt(n), at(b)] };
   });
 
+const takeBack = (b, n) =>
+  act(`back ${b}`, [], async () => {
+    const r = await send(keys.borrower, s.desk.loan, "remove_collateral", { id: fromHex(s.loans[b]), amount: n });
+    s.form.send = "";
+    return { hash: r.hash, ev: "back", evArgs: [fmt(n), at(b)] };
+  });
+
 const payPart = (b, n) =>
   act(`pay ${b}`, [], async () => {
     const r = await send(keys.borrower, s.desk.loan, "pay_down", { id: fromHex(s.loans[b]), amount: n });
@@ -263,9 +277,17 @@ const setPrice = (n) =>
 
 const sendShares = (n) =>
   act("send", [fmt(n)], async () => {
-    const r = await send(keys.borrower, C.TOKEN, "transfer", { from: keys.borrower.publicKey(), to: C.OTHER, amount: n });
-    s.form.send = "";
-    return { hash: r.hash, ev: "send", evArgs: [fmt(n)] };
+    const move = (amount) => ({ from: keys.borrower.publicKey(), to: C.OTHER, amount });
+    try {
+      const r = await send(keys.borrower, C.TOKEN, "transfer", move(n));
+      s.form.send = "";
+      return { hash: r.hash, ev: "send", evArgs: [fmt(n)] };
+    } catch (e) {
+      // The lock is the point of the demo, so its refusal goes on the ledger for anyone to check.
+      if (e instanceof Refused && e.from === C.REG && e.code === 7 && free() > 0n)
+        e.hash = await sendAnyway(keys.borrower, C.TOKEN, "transfer", move(n), move(free())).catch(console.error);
+      throw e;
+    }
   });
 
 const freeze = (n) =>
@@ -405,7 +427,8 @@ function entry(e, tag) {
   const x = t();
   if (e.ev)
     return el(tag, { className: "yes" }, el("strong", {}, say(x.ev[e.ev], e.args)), e.hash ? link(`${EXPLORER}/tx/${e.hash}`, x.viewTx) : null);
-  return el(tag, { className: "no" }, el("strong", {}, say(x.no[e.no], e.args)), el("span", {}, `${say(x.why[e.why[0]], [e.why[1]])}${e.refused ? `${s.lang === "zh" ? "" : " "}${x.notSent}` : ""}`));
+  const words = [say(x.why[e.why[0]], [e.why[1]]), e.hash ? x.onRecord : e.refused ? x.notSent : ""].filter(Boolean).join(s.lang === "zh" ? "" : " ");
+  return el(tag, { className: "no" }, el("strong", {}, say(x.no[e.no], e.args)), el("span", {}, words), e.hash ? link(`${EXPLORER}/tx/${e.hash}`, x.viewTx) : null);
 }
 
 const button = (name, text, onclick, second) =>
@@ -466,7 +489,8 @@ function borrowerPanel() {
     const loan = loanOf(b);
     if (!loan) continue;
     if (callLeft(b) !== null) out.push(callBlock(b));
-    if (activeOf(b)) out.push(block(null, button(`repay ${b}`, x.repay(usd(activeOf(b).debt), x[b]), () => repay(b), true)));
+    if (activeOf(b)) out.push(block(null, button(`repay ${b}`, x.repay(usd(activeOf(b).debt), x[b]), () => repay(b), true),
+      spare(b) ? button(`back ${b}`, x.back(fmt(spare(b)), x[b]), () => takeBack(b, spare(b)), true) : null));
     else if (!overdue(b))
       out.push(block(x.offerT(x[b]), p(x.offerP(usd(loan.terms.principal), usd(loan.terms.repay_amount))), button(`accept ${b}`, x.accept(fmt(loan.terms.collateral_amount)), () => accept(b))));
   }

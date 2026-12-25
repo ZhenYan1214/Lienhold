@@ -1,22 +1,22 @@
-== Token made by OpenZeppelin's RWA Wizard: CCYGYHUSQHUKKUAF7G2ASD33CJDRHZLUUE7EQ6RANEVF6HFDDIJSWYXW
+== Token made by OpenZeppelin's RWA Wizard: CC2YUIDN6UTVGD24NRYQAWGRLSYBO7UKM6HTCC4NG6JNW6R4PFQ6Q2Y3
 == Install
-Token       CCYGYHUSQHUKKUAF7G2ASD33CJDRHZLUUE7EQ6RANEVF6HFDDIJSWYXW
-Compliance  CDU7QGF2BHO6QGXCA45M7C4UWA67WTZN6T335HWL5RG4ATAD3ORXV2AF
-Registry    CCRDM2POOCRHBUU6KQ54YMOBR3SYLOMYW5LPOCPV23Q2LBWX5WWQL4PG
-Enforcer    CATMTSFXPX6MJF72QJYN22GW5TIXNWGVKRLBN6UT24PJWJCMEUU46IDX
+Token       CC2YUIDN6UTVGD24NRYQAWGRLSYBO7UKM6HTCC4NG6JNW6R4PFQ6Q2Y3
+Compliance  CBEGO3IYLUPJPV5QMCJGVYH445G5OXCBA7DR57T5SG3U2GDLO7COSFFL
+Registry    CAZDY444QFNLSELXYA56ANQO4M5PNAUG3QIBCF6KU37EJZC2S55VREXD
+Enforcer    CAXVLPABLQN4YANVPX35UVBULHBDJYYNZAQVTTZL7WWVZVFGI53FUSNQ
 Protected   true
    PASS module is active (true)
 == Borrower pledges 600,000
-https://stellar.expert/explorer/testnet/tx/0370a153ea5a2643fc42524dba50082c2751e0223e9a3ebcfdda02cf1928caa7
-   PASS shares did not leave the wallet (1000000)
+https://stellar.expert/explorer/testnet/tx/bca5d18f9688c2556010dd025d5ef0dd999052feba88e0bb7c606663d2baad6a
+   PASS shares did not leave the wallet (2000000)
 == Moving one more than is free is refused
    PASS refused by the registry, error 7 TokensPledged (yes)
 == Free shares still move
-https://stellar.expert/explorer/testnet/tx/abfb636a92e8c07d945a34cf2a9bd90f438be81dbf7f607b4d9e24c5d4d58902
-   PASS balance after sending 50,000 (950000)
+https://stellar.expert/explorer/testnet/tx/611edac036c1ca66a8b7740cbe17849993c6d3aa94439200127725d5883696e1
+   PASS balance after sending 50,000 (1950000)
 == After the due date the lender collects
-https://stellar.expert/explorer/testnet/tx/63b45a18a296f87e667645f111c4761185cef0ddca63373822bbbce2a2343eae
+https://stellar.expert/explorer/testnet/tx/fa30663083d2aa20dc132680ecfafd08367b346f131a11186914d0ef9cb70651
    PASS lender received (600000)
-   PASS borrower keeps the rest (350000)
+   PASS borrower keeps the rest (1350000)
    PASS admin of the token is still the issuer (GD4RSALPO5L5BA3A3IM2REUODDS5AYV7BYZJEA3WPHI432F4B2Q5YVH4)
 ALL PASSED

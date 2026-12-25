@@ -7,7 +7,7 @@ OpenZeppelin's RWA token (SEP-57) as a compliance module. It records **which len
 pledge is for and **how much** is pledged. The pledged part cannot move. The rest can.
 
 **[Try the live demo](https://zhenyan1214.github.io/Lienhold/)** (no wallet, about two minutes) ·
-**[Watch it](https://zhenyan1214.github.io/Lienhold/demo.mp4)** (80 seconds, no sound, network waits sped up) ·
+**[Watch it](https://zhenyan1214.github.io/Lienhold/demo.mp4)** (84 seconds, no sound, network waits sped up) ·
 **[See the proof](https://zhenyan1214.github.io/Lienhold/proof.html)** (read from testnet as you open it)
 
 ![One wallet, 1,000,000 shares: 600,000 pledged to Bank A, 250,000 to Bank B, 150,000 free. The fund price fell to $0.91, so Bank A can make a margin call](docs/demo.jpg)
@@ -17,15 +17,21 @@ Testnet prototype, not audited. The fund, its price and the dollars are test ass
 ## Check it yourself
 
 1. **[Open the demo](https://zhenyan1214.github.io/Lienhold/)** and press *Try the live
-   demo*. Offer a loan as Bank A, accept it, then send one lot more than is free. As the
-   issuer, lower the fund price to $0.91 and see the margin call.
+   demo*. Offer a loan as Bank A, accept it, then send one lot more than is free: the
+   refusal is a real failed transaction you can open. As the issuer, lower the fund
+   price to $0.91 and see the margin call.
 2. **[Open the proof page](https://zhenyan1214.github.io/Lienhold/proof.html).** It asks
    testnet about each claim, and tries a forbidden transfer on a real wallet.
 3. **Read the logs.** [`wizard-run.txt`](deployments/wizard-run.txt) installs Lienhold on
    a token made by OpenZeppelin's [RWA Wizard](https://github.com/OpenZeppelin/rwa-wizard),
    with its code unchanged. [`testnet-run.txt`](deployments/testnet-run.txt) is the full
    loan story. Both list transaction hashes.
-4. **Run the tests:** `cargo test` (55 tests; 8 of them play 25 random games each).
+4. **Check the code and the logs:** `python scripts/verify.py`. No keys, nothing to
+   install. It compares the code each testnet contract runs with this repository's build,
+   and looks up every transaction in the logs. CI rebuilds that code on every push and
+   fails if one byte differs.
+5. **Run the tests:** `cargo test` (58 tests; 8 of them play 25 random games each). They
+   also pass, with no change to our code, on OpenZeppelin's next version (v0.9.0-rc.1).
 
 ## The problem
 
@@ -55,6 +61,9 @@ Lienhold adds it.
   in the evening, at night or on weekends, and State Street Investment Management said
   pledging fund shares means managers need not sell into a stressed market
   ([Meridian 2026 briefing](https://stellar.org/blog/foundation-news/meridian-2026-institutional-briefing)).
+- Borrowing against securities on Stellar has started. Ascend Markets said it closed a repo
+  on mainnet in October and seven more since (same briefing). In a repo the shares change
+  owner. A pledge leaves them where they are.
 - Real-world assets on Stellar passed $6 billion on 17 December 2026 (same post). In
   October, RedStone counted [about 0.1% of them backing a
   loan](https://www.redstone.finance/research/next-phase-rwa-stellar-2026/), and named
@@ -105,7 +114,7 @@ holder signs a pledge ──► pledge-registry ◄── token asks before ever
 | --- | --- |
 | `pledge-registry` | The module. Records pledges and rejects transfers and burns that would dip into them |
 | `enforcer` | Moves a pledge that is due to where its agent says. No admin |
-| `loan` | Example lender app: offer, accept, margin call, repay, claim default. Never holds the shares. No admin |
+| `loan` | Example lender app: offer, accept, margin call, return of extra shares, repay, claim default. Never holds the shares. No admin |
 | `demo-token`, `demo-compliance` | Adapted from OpenZeppelin stellar-contracts v0.8.0 |
 | `demo-cash`, `demo-oracle`, `demo-identity`, `demo-playground` | Stand-ins for dollars, the fund's price, identity checks and the issuer, so a visitor can play every role. Never use them in production |
 
@@ -124,6 +133,8 @@ an **agent** (who may release or enforce: the bank itself, or a contract such as
   Reflector's live USDC feed) and lends at most 85% of the shares' value.
 - Above 90% the lender may make a margin call. It ends once the loan is back at 85%,
   through more shares, a part payment or a better price.
+- If the price recovers, the borrower can take back what the loan no longer needs. What
+  stays must cover the debt at 85%, and frozen shares do not count.
 - No one can collect early without the notice the holder signed with the pledge. The
   registry enforces this itself, so a lending app cannot skip it.
 - Shares added later rank after pledges other lenders already have.
@@ -172,7 +183,8 @@ its own build, deploy and `bootstrap-demo-mint.sh` scripts, then
 `./scripts/wizard-proof.sh PATH_TO_PROJECT`.
 
 Contract addresses are in [`deployments/testnet.env`](deployments/testnet.env). Steps
-marked "refused" were rejected in simulation, so they have no transaction. The web page
+marked "refused" were rejected in simulation, so they have no transaction. One forbidden
+transfer was sent anyway, and failed on the ledger. The web page
 has no build step and ships an unmodified `@stellar/stellar-sdk` 17.5.0.
 
 ## License

@@ -5,7 +5,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export STELLAR_NETWORK=testnet
 W=${WASM_DIR:-$PWD/target/wasm-out}
-if [ -z "${WASM_DIR:-}" ]; then stellar contract build --out-dir "$W"; fi
+if [ -z "${WASM_DIR:-}" ]; then stellar contract build --locked --out-dir "$W"; fi
+(cd "$W" && sha256sum *.wasm) > deployments/wasm.sha256
 for k in issuer lender borrower other; do
   stellar keys address "pledge-$k" >/dev/null 2>&1 || stellar keys generate "pledge-$k" --fund &
 done; wait

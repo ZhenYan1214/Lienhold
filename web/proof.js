@@ -9,8 +9,8 @@ const T = {
     wait: "Checking…", ok: "Confirmed", bad: "Not confirmed", fail: "Testnet did not answer", tx: "Transaction", contract: "Contract",
     live: ["The rule, tested on a real wallet", { on: "The demo token checks every transfer with Lienhold", two: "One wallet holds pledges for two different lenders", over: "Moving one share more than is free is refused", free: "Moving a free share is allowed" }],
     wizard: ["On a token made by OpenZeppelin's RWA Wizard, code unchanged", { on: "The token checks every transfer with Lienhold", pledge: "A holder pledged shares and kept them in the wallet", free: "The free shares still moved", claim: "The lender collected after the due date, with no power given by the issuer" }],
-    loan: ["A $500,000 loan against 600,000 shares", { accept: "The borrower pledged and got the cash in one transaction", free: "Free shares moved while the loan was open", repay: "Repayment unlocked everything", claim: "On a second loan, the lender collected the debt plus 1% and the rest unlocked" }],
-    margin: ["When the fund loses value", { fall: "The fund price fell to $0.92", call: "The lender made a margin call", add: "The borrower pledged 40,000 more shares and the call ended", claim: "After a second fall nobody answered, and the lender collected a day early" }],
+    loan: ["A $500,000 loan against 600,000 shares", { accept: "The borrower pledged and got the cash in one transaction", refused: "Sending more than the free shares failed on the ledger", free: "Free shares moved while the loan was open", repay: "Repayment unlocked everything", claim: "On a second loan, the lender collected the debt plus 1% and the rest unlocked" }],
+    margin: ["When the fund loses value", { fall: "The fund price fell to $0.92", call: "The lender made a margin call", add: "The borrower pledged 40,000 more shares and the call ended", back: "The price recovered, and the borrower took 40,000 shares back", claim: "After a second fall nobody answered, and the lender collected a day early" }],
   },
   zh: {
     other: "English", net: "Stellar 測試網", back: "試玩", h1: "現在就當場查證",
@@ -18,17 +18,17 @@ const T = {
     wait: "查證中…", ok: "已證實", bad: "未證實", fail: "測試網沒有回應", tx: "交易", contract: "合約",
     live: ["用真實錢包測試規則", { on: "示範代幣每次轉帳都會先問 Lienhold", two: "同一個錢包，抵押給兩個不同的出借人", over: "比可動用的多轉一份，被拒絕", free: "轉出可動用的一份，可以" }],
     wizard: ["裝在 OpenZeppelin 官方精靈產生的代幣上，程式碼沒改", { on: "這個代幣每次轉帳都會先問 Lienhold", pledge: "持有人抵押份額，份額仍留在錢包", free: "可動用的份額照常轉出", claim: "到期後出借人收取份額，發行方沒有給任何權力" }],
-    loan: ["用 60 萬份抵押，借 50 萬美元", { accept: "抵押和拿錢在同一筆交易完成", free: "借款期間，可動用的份額照常轉出", repay: "還款後全部解鎖", claim: "另一筆借款逾期，出借人收取欠款加 1%，其餘解鎖" }],
-    margin: ["基金跌價時", { fall: "基金價格跌到 $0.92", call: "出借人要求追加保證金", add: "借款人再抵押 40,000 份，要求解除", claim: "第二次跌價沒人補足，出借人提前一天收取" }],
+    loan: ["用 60 萬份抵押，借 50 萬美元", { accept: "抵押和拿錢在同一筆交易完成", refused: "轉出超過可動用的份額，在鏈上失敗", free: "借款期間，可動用的份額照常轉出", repay: "還款後全部解鎖", claim: "另一筆借款逾期，出借人收取欠款加 1%，其餘解鎖" }],
+    margin: ["基金跌價時", { fall: "基金價格跌到 $0.92", call: "出借人要求追加保證金", add: "借款人再抵押 40,000 份，要求解除", back: "價格回升，借款人取回 40,000 份", claim: "第二次跌價沒人補足，出借人提前一天收取" }],
   },
 };
 let lang = localStorage.getItem("lienhold-lang") ?? (navigator.language.startsWith("zh") ? "zh" : "en");
 
-const confirmed = (hash) => steady(async () => {
+const confirmed = (hash, expected = true) => steady(async () => {
   const r = await fetch(`https://horizon-testnet.stellar.org/transactions/${hash}`);
   if (r.status === 404) return false;
   if (!r.ok) throw new Error(`horizon ${r.status}`);
-  return (await r.json()).successful === true;
+  return (await r.json()).successful === expected;
 });
 const sample = wallet(C.OTHER);
 sample.catch(() => {});
@@ -44,7 +44,7 @@ const tryMove = async (extra) => {
     throw e;
   }
 };
-const txRow = (key, hash) => ({ key, link: ["tx", hash], run: () => confirmed(hash) });
+const txRow = (key, hash) => ({ key, link: ["tx", hash], run: () => confirmed(hash, key !== "refused") });
 const groups = [
   ["live", [
     { key: "on", link: ["contract", C.REG], run: isProtected },

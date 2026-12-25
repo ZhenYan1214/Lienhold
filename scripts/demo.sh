@@ -24,6 +24,17 @@ want() { local g; g=$(view "${@:3}"); if [ "$g" = "$2" ]; then say "PASS  $1 = $
 terms() { echo "{\"lender\":\"$LENDER\",\"borrower\":\"$BORROWER\",\"cash\":\"$CASH\",\"principal\":\"5000000000000\",\"repay_amount\":\"5002500000000\",\"collateral\":\"$TOKEN\",\"collateral_amount\":\"$1\",\"due\":$2}"; }
 send() { echo transfer --from "$BORROWER" --to "$OTHER" --amount "$1"; }
 
+# Wallets stop at the simulation, so a refusal leaves no trace. This one is sent anyway:
+# simulate the largest allowed transfer, put the forbidden amount in, sign and send.
+on_ledger() { # forbidden allowed
+  local x h l="the same transfer sent anyway, failed on the ledger"
+  x=$(stellar contract invoke --source pledge-borrower --id "$TOKEN" --build-only -- $(send "$2") 2>/dev/null)
+  x=$(stellar tx simulate --source pledge-borrower "$x" 2>/dev/null | stellar tx decode 2>/dev/null | sed "s/{\"i128\":\"$2\"}/{\"i128\":\"$1\"}/g" | stellar tx encode 2>/dev/null)
+  x=$(stellar tx sign --sign-with-key pledge-borrower "$x" 2>/dev/null); h=$(stellar tx hash "$x" 2>/dev/null)
+  stellar tx send "$x" >"$ERR" 2>&1 || true
+  if curl -s "https://horizon-testnet.stellar.org/transactions/$h" | grep -q '"successful": *false'; then say "PASS  $l  tx=$h"
+  else say "FAIL  $l"; tail -5 "$ERR"; FAIL=1; fi; }
+
 M=10000000000000
 say "== 0. Start with exactly 1,000,000 shares"
 top_up() {
@@ -31,11 +42,13 @@ N=$(view "$TOKEN" balance --account "$BORROWER" | tr -d '"')
 if [ "$N" -lt $M ]; then ok "issuer tops up" issuer "$TOKEN" mint --to "$BORROWER" --amount $((M-N)) --operator "$ISSUER"
 elif [ "$N" -gt $M ]; then ok "issuer burns extra" issuer "$TOKEN" burn --user_address "$BORROWER" --amount $((N-M)) --operator "$ISSUER"; fi; }
 top_up
+ok "lender gets \$1,500,000 to lend" lender "$CASH" faucet --account "$LENDER" --amount 15000000000000
 say "== 1. Borrow: 600,000 of 1,000,000 shares pledged, none leave the wallet"
 ok "lender offers loan A" lender "$LOAN" offer --terms "$(terms 6000000000000 $(($(date +%s)+86400)))"; A=$RET
 ok "borrower accepts loan A" borrower "$LOAN" accept --id "$A"
 want "borrower still holds all shares" "\"$M\"" "$TOKEN" balance --account "$BORROWER"
 refused "moving 410,000 shares (only 400,000 are free)" 7 borrower "$TOKEN" $(send 4100000000000)
+on_ledger 4100000000000 4000000000000
 ok "moving 50,000 free shares" borrower "$TOKEN" $(send 500000000000)
 refused "lender claiming before the due date" 3 lender "$LOAN" claim_default --id "$A"
 say "== 2. Repay: everything unlocks"
@@ -57,7 +70,7 @@ want "borrower keeps every other share" "\"$((5900000000000-PAID))\"" "$TOKEN" b
 if python3 -c "import sys; p,x=int('$PAID'),int('$USD'); w=5002500000000*x*1.01/1e14; print(f'shares paid {p/1e7:,.2f} of 590,000 pledged, expected {w/1e7:,.2f} at USDC \${x/1e14:.5f}'); sys.exit(abs(p-w)/w>0.02)" | tee -a "$OUT"
 then say "PASS  payout matches an independent calculation (within 2%, the price can tick)"; else say "FAIL  payout"; FAIL=1; fi
 want "pledged amount" '"0"' "$REG" pledged --token "$TOKEN" --owner "$BORROWER"
-say "== 4. Margin call: the price falls to \$0.92, the borrower adds shares"
+say "== 4. Margin call: the borrower adds shares at \$0.92 and takes them back at \$1.00"
 nav() { ok "fund price is now \$$1.$2" issuer "$NAV" publish --asset "{\"Stellar\":\"$TOKEN\"}" --price $((10#$1$2))000000000000; }
 top_up
 DAY=$(($(date +%s)+86400))
@@ -70,13 +83,17 @@ refused "lender claiming during the notice" 3 lender "$LOAN" claim_default --id 
 refused "adding 10,000 shares, too few" 8 borrower "$LOAN" add_collateral --id "$C" --amount 100000000000
 ok "borrower adds 40,000 shares" borrower "$LOAN" add_collateral --id "$C" --amount 400000000000
 want "pledged amount" '"6400000000000"' "$REG" pledged --token "$TOKEN" --owner "$BORROWER"
-say "== 5. The price falls to \$0.84 and nobody answers: the lender collects a day early"
-nav 0 84
+nav 1 00
+refused "taking back 60,000 shares, too many" 8 borrower "$LOAN" remove_collateral --id "$C" --amount 600000000000
+ok "borrower takes back 40,000 shares" borrower "$LOAN" remove_collateral --id "$C" --amount 400000000000
+want "pledged amount" '"6000000000000"' "$REG" pledged --token "$TOKEN" --owner "$BORROWER"
+say "== 5. The price falls to \$0.86 and nobody answers: the lender collects a day early"
+nav 0 86
 ok "second margin call" lender "$LOAN" margin_call --id "$C"; UNTIL=$(tr -d '"' <<<"$RET")
 while [ "$(date +%s)" -le $((UNTIL+8)) ]; do sleep 2; done
 ok "lender claims after the notice" lender "$LOAN" claim_default --id "$C"
 PAID=$(tr -d '"' <<<"$RET")
-if python3 -c "import sys; p,x=int('$PAID'),int('$USD'); w=5002500000000*x*1.01/0.84e14; print(f'shares paid {p/1e7:,.2f} of 640,000 pledged, expected {w/1e7:,.2f} at \$0.84'); sys.exit(abs(p-w)/w>0.02)" | tee -a "$OUT"
+if python3 -c "import sys; p,x=int('$PAID'),int('$USD'); w=5002500000000*x*1.01/0.86e14; print(f'shares paid {p/1e7:,.2f} of 600,000 pledged, expected {w/1e7:,.2f} at \$0.86'); sys.exit(abs(p-w)/w>0.02)" | tee -a "$OUT"
 then say "PASS  payout matches an independent calculation (within 2%)"; else say "FAIL  payout"; FAIL=1; fi
 want "pledged amount" '"0"' "$REG" pledged --token "$TOKEN" --owner "$BORROWER"
 nav 1 00

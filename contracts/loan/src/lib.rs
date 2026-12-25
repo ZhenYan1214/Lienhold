@@ -259,6 +259,39 @@ impl LoanContract {
         keep(e, id, t, a);
     }
 
+    /// The borrower takes back pledged shares the loan no longer needs, for example after
+    /// the price recovered or part of the debt was paid. Newest pledge first. What stays
+    /// must cover the debt at the starting level, at a fresh price.
+    pub fn remove_collateral(e: &Env, id: BytesN<32>, amount: i128) {
+        let (t, mut a) = take_active(e, id.clone());
+        t.borrower.require_auth();
+        if a.called_until.is_some() {
+            panic_with_error!(e, LoanError::AlreadyCalled);
+        }
+        let held = pledged(e, &a);
+        if amount <= 0 || amount >= held || e.ledger().timestamp() > t.due {
+            panic_with_error!(e, LoanError::InvalidTerms);
+        }
+        // Shares the issuer froze or seized do not count as cover here.
+        let usable: i128 = a.lien_ids.iter().map(|l| registry(e).coverage(&l)).sum();
+        let q = quote(e, &t).unwrap_or_else(|| panic_with_error!(e, LoanError::NoFreshPrice));
+        if !q.covers(e, usable.min(held - amount), a.debt, config(e).max_ltv_bps) {
+            panic_with_error!(e, LoanError::NotEnoughCollateral);
+        }
+        let mut left = amount;
+        while left > 0 {
+            let newest = a.lien_ids.last_unchecked();
+            let has = registry(e).get_lien(&newest).map_or(0, |l| l.amount);
+            let cut = has.min(left);
+            registry(e).release(&newest, &cut);
+            if cut == has {
+                a.lien_ids.pop_back();
+            }
+            left -= cut;
+        }
+        keep(e, id, t, a);
+    }
+
     /// Ends a margin call because the price recovered. Anyone may call.
     pub fn end_margin_call(e: &Env, id: BytesN<32>) {
         let (t, mut a) = take_active(e, id.clone());

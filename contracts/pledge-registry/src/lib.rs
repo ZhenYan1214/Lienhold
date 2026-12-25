@@ -359,6 +359,8 @@ impl ComplianceModule for PledgeRegistry {
             }
             // The issuer keeps its legal power to seize. The claim stays on the books
             // and the loss is made visible instead of being hidden.
+            // A forced move to the same wallet takes nothing out.
+            TransferKind::Forced if from.address == to.address => {}
             TransferKind::Forced => {
                 let left = from.balance - amount;
                 if left < pledged {

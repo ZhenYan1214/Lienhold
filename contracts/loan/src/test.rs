@@ -9,7 +9,7 @@ use pledge_registry::{PledgeError, PledgeRegistry, PledgeRegistryClient};
 use soroban_sdk::{
     symbol_short,
     testutils::{
-        Address as _, AuthorizedFunction, EnvTestConfig, IssuerFlags, Ledger as _, MockAuth,
+        Address as _, AuthorizedFunction, EnvTestConfig, Events as _, IssuerFlags, Ledger as _, MockAuth,
         MockAuthInvoke,
     },
     token::{StellarAssetClient, TokenClient},
@@ -746,6 +746,67 @@ fn a_price_that_recovers_ends_the_call() {
 }
 
 #[test]
+fn shares_the_loan_no_longer_needs_can_be_taken_back() {
+    let t = setup();
+    let id = t.open(60);
+    price(&t, 80);
+    t.loan.margin_call(&id);
+    is_err(t.loan.try_remove_collateral(&id, &1), LoanError::AlreadyCalled as u32);
+    t.loan.add_collateral(&id, &20);
+    price(&t, 100); // 51 / 90% / $1 is 56.7, so 57 of the 80 must stay
+    is_err(t.loan.try_remove_collateral(&id, &24), LoanError::NotEnoughCollateral as u32);
+    for bad in [0, -1, 80] {
+        is_err(t.loan.try_remove_collateral(&id, &bad), LoanError::InvalidTerms as u32);
+    }
+    // First out of the newest pledge, then out of the first one.
+    t.loan.remove_collateral(&id, &5);
+    assert_eq!((active(&t, &id).lien_ids.len(), t.free()), (2, 25));
+    t.loan.remove_collateral(&id, &18);
+    assert_eq!((active(&t, &id).lien_ids.len(), t.free()), (1, 43));
+    assert!(t.send(43) && !t.send(1));
+    // After part of the debt is paid, less has to stay.
+    t.loan.pay_down(&id, &33); // 18 left needs 20
+    t.loan.remove_collateral(&id, &37);
+    is_err(t.loan.try_remove_collateral(&id, &1), LoanError::NotEnoughCollateral as u32);
+    t.nav(0, 0);
+    is_err(t.loan.try_remove_collateral(&id, &1), LoanError::NoFreshPrice as u32);
+    t.loan.repay(&id);
+    assert_eq!(t.reg.pledged(&t.fund.address, &t.borrower), 0);
+}
+
+#[test]
+fn shares_cannot_be_taken_back_when_the_lender_would_lose_cover() {
+    let t = setup();
+    let id = t.loan.offer(&Terms { due: 500, ..t.terms(90) });
+    t.loan.accept(&id);
+    // Only the borrower may ask, and only the borrower's signature counts.
+    t.e.set_auths(&[]);
+    assert!(t.loan.try_remove_collateral(&id, &1).is_err());
+    t.e.mock_all_auths();
+    t.loan.remove_collateral(&id, &1);
+    assert_eq!(t.e.auths()[0].0, t.borrower);
+    // The issuer froze half the wallet: 50 usable shares are not enough for 51.
+    t.fund.freeze_partial_tokens(&t.borrower, &50, &t.issuer);
+    is_err(t.loan.try_remove_collateral(&id, &1), LoanError::NotEnoughCollateral as u32);
+    t.fund.unfreeze_partial_tokens(&t.borrower, &50, &t.issuer);
+    // Past the due date the lender may collect, so nothing leaves any more.
+    t.e.ledger().set_timestamp(501);
+    is_err(t.loan.try_remove_collateral(&id, &1), LoanError::InvalidTerms as u32);
+}
+
+#[test]
+fn a_forced_move_to_the_same_wallet_is_not_reported_as_a_loss() {
+    let t = setup();
+    t.pledge(&t.other, 60);
+    let ours = |t: &T| t.e.events().all().filter_by_contract(&t.reg.address).events().len();
+    t.fund.grant_role(&t.issuer, &symbol_short!("seizer"), &t.issuer);
+    t.fund.forced_transfer(&t.borrower, &t.borrower, &70, &t.issuer);
+    assert_eq!(ours(&t), 0);
+    t.fund.forced_transfer(&t.borrower, &t.other, &70, &t.issuer);
+    assert_eq!(ours(&t), 1);
+}
+
+#[test]
 fn an_early_claim_never_uses_an_old_price() {
     let t = setup();
     let id = t.loan.offer(&Terms { due: 20_000, ..t.terms(60) });
@@ -951,8 +1012,8 @@ fn republishing_restamps_but_never_changes_the_price() {
 /// Random calls from every role. After each one the books must still add up.
 fn fuzz(seeds: core::ops::Range<u64>) {
     // How often each path succeeded: accept, repay, full claim, partial claim, seizure.
-    // Then: margin call, added shares, part payment, claim before the due date.
-    let mut hits = [0u32; 9];
+    // Then: margin call, added shares, part payment, claim before the due date, shares back.
+    let mut hits = [0u32; 10];
     for seed in seeds {
         let t = setup();
         StellarAssetClient::new(&t.e, &t.cash.address).mint(&t.borrower, &10_000);
@@ -991,7 +1052,7 @@ fn fuzz(seeds: core::ops::Range<u64>) {
             let gate = || {
                 t.loan.get_loan(&id).and_then(|l| Some((l.terms.due, l.active.first()?.called_until)))
             };
-            let claim = |now: u64, hits: &mut [u32; 9]| {
+            let claim = |now: u64, hits: &mut [u32; 10]| {
                 let gate = gate();
                 if t.loan.try_claim_default(&id).is_ok() {
                     let (due, call) = gate.unwrap();
@@ -1000,7 +1061,7 @@ fn fuzz(seeds: core::ops::Range<u64>) {
                     hits[if t.loan.get_loan(&id).is_some() { 3 } else { 2 }] += 1;
                 }
             };
-            match rnd(23) {
+            match rnd(25) {
                 16 | 17 | 20 | 21 => {
                     // The price falls and the lender reacts at once.
                     t.nav(ONE * (45 + rnd(12) as i128) / 100, now);
@@ -1017,6 +1078,19 @@ fn fuzz(seeds: core::ops::Range<u64>) {
                     let ok = t.loan.try_add_collateral(&id, &add).is_ok();
                     hits[6] += ok as u32;
                     assert!(!ok || add <= before_free, "seed {seed} step {step}");
+                }
+                23 | 24 => {
+                    let ok = t.loan.try_remove_collateral(&id, &(n / 4 + 1)).is_ok();
+                    hits[9] += ok as u32;
+                    if ok {
+                        // What stays is really there and covers the debt at 90%.
+                        let l = t.loan.get_loan(&id).unwrap();
+                        let a = l.active.first().unwrap();
+                        let real: i128 = a.lien_ids.iter().map(|x| t.reg.coverage(&x)).sum();
+                        let q = t.loan.get_quote(&l.terms.collateral, &l.terms.cash).unwrap();
+                        let worth = real * q.collateral_price / ONE;
+                        assert!(a.debt * 10 <= worth * 9 + 10, "seed {seed} step {step}");
+                    }
                 }
                 19 => {
                     hits[7] += t.loan.try_pay_down(&id, &(n / 3)).is_ok() as u32;

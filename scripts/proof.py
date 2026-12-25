@@ -14,6 +14,7 @@ field = lambda name: re.search(rf"^{name}\s+(C[A-Z2-7]{{55}})", wiz, re.M).group
 data = {
     "loan": {
         "accept": tx("borrower accepts loan A"),
+        "refused": tx("the same transfer sent anyway, failed on the ledger"),
         "free": tx("moving 50,000 free shares"),
         "repay": tx("repay loan A"),
         "claim": tx("lender claims after the due date"),
@@ -22,6 +23,7 @@ data = {
         "fall": tx("fund price is now $0.92"),
         "call": tx("margin call"),
         "add": tx("borrower adds 40,000 shares"),
+        "back": tx("borrower takes back 40,000 shares"),
         "claim": tx("lender claims after the notice"),
     },
     "wizard": {
