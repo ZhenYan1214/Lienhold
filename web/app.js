@@ -62,15 +62,17 @@ function units(text = "") {
 const free = () => max(s.snap.shares - s.snap.frozen - s.snap.pledged, 0n);
 const loanOf = (b) => s.snap?.[b].loan;
 const activeOf = (b) => loanOf(b)?.active[0];
-/** Seconds until a loan is due. Ledgers close every few seconds, so allow for that lag. */
-const leftOf = (b) => Number(loanOf(b).terms.due) + 7 - nowSec();
+/** The network's time is that of its last ledger, usually up to this many seconds ago. */
+const LAG = 9;
+/** Seconds until a loan is due. */
+const leftOf = (b) => Number(loanOf(b).terms.due) + LAG - nowSec();
 const overdue = (b) => leftOf(b) <= 0;
 const clock = (n) => {
   const p = (v) => String(v).padStart(2, "0");
   return n > 3600 ? `${Math.floor(n / 3600)}:${p(Math.floor((n % 3600) / 60))}:${p(n % 60)}` : `${Math.floor(n / 60)}:${p(n % 60)}`;
 };
 /** Seconds left to answer a margin call, or null if there is none. */
-const callLeft = (b) => (activeOf(b)?.called_until == null ? null : Number(activeOf(b).called_until) + 7 - nowSec());
+const callLeft = (b) => (activeOf(b)?.called_until == null ? null : Number(activeOf(b).called_until) + LAG - nowSec());
 const unanswered = (b) => callLeft(b) !== null && callLeft(b) <= 0;
 const dueText = (b) => {
   if (overdue(b)) return t().overdue;
@@ -222,11 +224,24 @@ const cancel = (b) =>
     return { hash: r.hash, ev: "cancel", evArgs: [at(b)] };
   });
 
+/** On a slow day the last ledger can be older than `LAG`. If our clock says the time is up,
+ *  give the network a moment to get there too. */
+async function collect(b, id) {
+  for (let left = 5; ; left--) {
+    try {
+      return await send(keys[b], s.desk.loan, "claim_default", { id });
+    } catch (e) {
+      const early = e instanceof Refused && reason(e)[0] === "notDue";
+      if (!early || !left || !(overdue(b) || unanswered(b))) throw e;
+      await new Promise((done) => setTimeout(done, 2500));
+    }
+  }
+}
 const claim = (b) =>
   act(`claim ${b}`, [], async () => {
     const before = heldFor(b);
     const id = fromHex(s.loans[b]);
-    const r = await send(keys[b], s.desk.loan, "claim_default", { id });
+    const r = await collect(b, id);
     s.form.send = "";
     const open = await read(s.desk.loan, "get_loan", { id });
     return open
