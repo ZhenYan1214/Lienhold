@@ -175,6 +175,14 @@ export async function wallet(owner) {
   return { shares, frozen, liens, pledged };
 }
 
+const MAINNET = "https://mainnet.sorobanrpc.com";
+/** The hash of the code a contract runs. The only thing this site ever asks mainnet. */
+export const codeOf = (id, mainnet = false) => steady(async () => {
+  const from = mainnet ? new S.rpc.Server(MAINNET) : server;
+  const { entries } = await from.getLedgerEntries(new S.Contract(id).getFootprint());
+  return JSON.stringify(entries[0].val).match(/"wasm":"([0-9a-f]{64})"/)[1];
+});
+
 export const isProtected = () => read(C.REG, "is_protected", { token: C.TOKEN });
 export const validAddress = (a) => S.StrKey.isValidEd25519PublicKey(a) || S.StrKey.isValidContract(a);
 
