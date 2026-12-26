@@ -1,21 +1,21 @@
-== Token made by OpenZeppelin's RWA Wizard: CBXPRM2NKSTGC5NDEYMHOCP3HNLZWXGVTA2JIBJ6FYMUZL56IHO6HL6P
+== Token made by OpenZeppelin's RWA Wizard: CDVIOSJ5QEHVRQLHKLVPMP2D4CUW6AK6PM5N24ZUESC4D4FO36OBBUIA
 == Install
-Token       CBXPRM2NKSTGC5NDEYMHOCP3HNLZWXGVTA2JIBJ6FYMUZL56IHO6HL6P
-Compliance  CCZELWVKYTVF6DCYISJFK6CHYDMBQ5ATHMQL2YWZMAPRBGWGIXLLZ6W2
-Registry    CAI2U4ORJ4ENATGLIP36XPUKTMRHL2TADFRQAVBUO5HAOURVONBVTZTS
-Enforcer    CDA56MPSAADHR4MPVIN5PI4NLHEXJ322LUTY5SABB7DIQY7466TJLVKJ
+Token       CDVIOSJ5QEHVRQLHKLVPMP2D4CUW6AK6PM5N24ZUESC4D4FO36OBBUIA
+Compliance  CDSIA4ZJS43HBFZBC46EFBGUXDFAX5WQFEGZLXTW4ZH24Q5F3CJ2VPY4
+Registry    CDYURDPAMBKMWR3BZRN3A3OVEDFC64RQRCSU7YLBY3MKSIEDTA4AQ5UC
+Enforcer    CDKAKA2NKJBCAQTVSUBRGKJJFPPEIJ7VV7NTQDTKULBHY67TVMLX36LL
 Protected   true
    PASS module is active (true)
 == Borrower pledges 600,000
-https://stellar.expert/explorer/testnet/tx/93936d54d6b838d1280fe8e863cf48cb46a55b465972cad404a801f143585274
+https://stellar.expert/explorer/testnet/tx/3b9ba02cb8f288dbf6345dc62b0ea6273c3dd5f01f2c70304b274fe442200148
    PASS shares did not leave the wallet (1000000)
 == Moving one more than is free is refused
    PASS refused by the registry, error 7 TokensPledged (yes)
 == Free shares still move
-https://stellar.expert/explorer/testnet/tx/1023f227accb5b32ef60c726330f741f10e82d733417357e48038dc2806d9537
+https://stellar.expert/explorer/testnet/tx/a7b8a7077244a3aebc10c65bf57f81bc65201f0aebca2e5cdb89a43623a2b558
    PASS balance after sending 50,000 (950000)
 == After the due date the lender collects
-https://stellar.expert/explorer/testnet/tx/b07f630ceaa63a61edd04c5adfc5130ea27af2d9a2b593f1b189fdc608ab7364
+https://stellar.expert/explorer/testnet/tx/98f9838582bece1729de57577a1bfe0aaf8516fd8e011c6b265e9b4c575dc385
    PASS lender received (600000)
    PASS borrower keeps the rest (350000)
    PASS admin of the token is still the issuer (GD4RSALPO5L5BA3A3IM2REUODDS5AYV7BYZJEA3WPHI432F4B2Q5YVH4)

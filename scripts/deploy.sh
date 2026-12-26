@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export STELLAR_NETWORK=testnet
 W=${WASM_DIR:-$PWD/target/wasm-out}
-if [ -z "${WASM_DIR:-}" ]; then stellar contract build --locked --out-dir "$W"; fi
+if [ -z "${WASM_DIR:-}" ]; then scripts/build.sh "$W"; fi
 (cd "$W" && sha256sum *.wasm) > deployments/wasm.sha256
 for k in issuer lender borrower other; do
   stellar keys address "pledge-$k" >/dev/null 2>&1 || stellar keys generate "pledge-$k" --fund &
@@ -64,4 +64,21 @@ X
   echo "window.LIENHOLD = {"
   sed -E 's/^([A-Z]+)=(.*)$/  \1: "\2",/' deployments/testnet.env
   echo "};"; } > web/config.js
+LAB='https://lab.stellar.org/smart-contracts/contract-explorer?$=smartContracts$explorer$contractId='
+{ echo "# On Stellar testnet"; echo
+  echo "Written by \`scripts/deploy.sh\`. Each link opens Stellar Lab: see *Build info* for where"
+  echo "the code was built, and \`python3 scripts/verify.py\` to check all of it at once."; echo
+  echo "| Contract | Address |"; echo "| --- | --- |"
+  while read -r name id; do echo "| \`$name\` | [$id]($LAB$id;;) |"; done <<X
+pledge-registry $REG
+enforcer $ENF
+loan $LOAN
+demo-token $TOKEN
+demo-compliance $COMP
+demo-identity $IDENT
+demo-oracle $NAV
+demo-cash $CASH
+demo-playground $PLAY
+X
+} > deployments/README.md
 cat deployments/testnet.env

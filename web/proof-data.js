@@ -1,28 +1,28 @@
 // Written by scripts/proof.py from the logs in deployments/.
 window.PROOF = {
   "loan": {
-    "accept": "9f7418b1841a535f82628088c3a387b07628ea2ef1d6b1cb5bd4ca73349dbc41",
-    "refused": "f7352453e69990a95d766f8cbb199b035cae47e5c0a919c15288b941f09ad689",
-    "free": "3c625e6becfe610e5d23f6c8febdd66db1d35cb84d5bfb80fb264156defdf13d",
-    "repay": "91cdd03b263e6496af25fab56a52c4dc890386fdfa53bc962a81e7b4563709ef",
-    "claim": "31a0d120b4617c93f293c18f27394f077a5bf64dba6e522e0a357c4f6f117018"
+    "accept": "76d91910dda70af4a670ca8fa3e3b6f19cab62c23234c01bf9974eb8ffb83dc2",
+    "refused": "3d59f8df09aa4d918d7e4ee70dffc7c141c8eedc84df1f06025fa5a90b4af5aa",
+    "free": "dd4a175a9e6e1b7dc98b647ea97c98c2b70d8916789d3c2102ed137096e76ec5",
+    "repay": "319fd1e5a4852ed53bb6450a1d0cc461946d864daa33eb2a6c82c975ea20b514",
+    "claim": "c5721557d17d951c4c9b565d310a012ae6edfafb29e68b752f24fe0714693108"
   },
   "margin": {
-    "fall": "40899da8af10aebe10f078c92c1f302398633492a76e3d75b0d4b42f026b41f0",
-    "call": "a6fbd6a6fc206c829dd98a31dac17804f7975cd6c914c64c64aafca51da527df",
-    "add": "43fc540d73be69597b19752fbe3f955a7dd102fcfcf5580c9539f0c2e1e1e46f",
-    "back": "ef57bbfccbfb9b06be462bde0c9c0f17825804c03be88c9aa4ded91ccfab8f23",
-    "claim": "f0b50c67bd1d74ca1fb8d9a23026cf601f16c17f26d315301970f79e5100d72d"
+    "fall": "6e08538328fecba6a62cc074a0d97a8efb32d8885dce444cdaf533985eb166ed",
+    "call": "89af5078c47cf7fc6e5317373b7549eb7da4173bb9456457d6b575496b77d41f",
+    "add": "c2554aa997d3911243f9ca3742d10eb048207004981f7867525c88b3e904f2fa",
+    "back": "bbc21d635374c47f468b3c88d670d859c11c2499c5bc1f6e972253ce74b0bea9",
+    "claim": "c81998268a16d8b3453823d3562c5bdbead2fd73310e5fe3c1c20c5e90faa5df"
   },
   "lost": {
-    "move": "a63bf8a87754a51d675221a7e97a15190469ced53e0609be2ae81d95483128e3",
-    "repay": "1eaceb3db943d8b871a1b9337c59c95dea487f54ddc63471d6be9ea5c07c9f45"
+    "move": "0b3cc21805fcaad05d36158b4c27cc3928eab66d27ae9387e21aa4a3147f454e",
+    "repay": "722a51dd858543a239a00dd5fc7ddd10af6253cb336bffca0b49abc6755ff41f"
   },
   "wizard": {
-    "pledge": "93936d54d6b838d1280fe8e863cf48cb46a55b465972cad404a801f143585274",
-    "free": "1023f227accb5b32ef60c726330f741f10e82d733417357e48038dc2806d9537",
-    "claim": "b07f630ceaa63a61edd04c5adfc5130ea27af2d9a2b593f1b189fdc608ab7364"
+    "pledge": "3b9ba02cb8f288dbf6345dc62b0ea6273c3dd5f01f2c70304b274fe442200148",
+    "free": "a7b8a7077244a3aebc10c65bf57f81bc65201f0aebca2e5cdb89a43623a2b558",
+    "claim": "98f9838582bece1729de57577a1bfe0aaf8516fd8e011c6b265e9b4c575dc385"
   },
-  "wizardToken": "CBXPRM2NKSTGC5NDEYMHOCP3HNLZWXGVTA2JIBJ6FYMUZL56IHO6HL6P",
-  "wizardRegistry": "CAI2U4ORJ4ENATGLIP36XPUKTMRHL2TADFRQAVBUO5HAOURVONBVTZTS"
+  "wizardToken": "CDVIOSJ5QEHVRQLHKLVPMP2D4CUW6AK6PM5N24ZUESC4D4FO36OBBUIA",
+  "wizardRegistry": "CDYURDPAMBKMWR3BZRN3A3OVEDFC64RQRCSU7YLBY3MKSIEDTA4AQ5UC"
 };

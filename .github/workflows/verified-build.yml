@@ -1,0 +1,44 @@
+# Lets GitHub sign, for each contract on testnet, that it was built from this repository
+# (SEP-55). Explorers such as Stellar Lab look the signature up and show the source.
+# Runs only when the deployed code changes, and signs nothing that differs from it.
+name: verified-build
+on:
+  push:
+    branches: [main]
+    paths: [deployments/wasm.sha256]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.101.0 --profile minimal --target wasm32v1-none && rustup default 1.101.0
+      - uses: stellar/stellar-cli@v30.1.0
+      - run: scripts/build.sh out
+      - run: cd out && sha256sum --check ../deployments/wasm.sha256
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wasm
+          path: out/*.wasm
+
+  # One signature per file: the standard looks only at the first file of each.
+  sign:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    strategy:
+      matrix:
+        contract: [pledge_registry, enforcer, loan, demo_token, demo_compliance, demo_identity, demo_oracle, demo_cash, demo_playground]
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: wasm
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: ${{ matrix.contract }}.wasm

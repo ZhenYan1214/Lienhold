@@ -44,7 +44,9 @@ python3 scripts/verify.py   # is the code on testnet this code? needs only Pytho
 4. **Check the code and the logs:** `python3 scripts/verify.py`. No keys, nothing to
    install. It compares the code each testnet contract runs with this repository's build,
    and looks up every transaction in the logs. CI rebuilds that code on every push and
-   fails if one byte differs.
+   fails if one byte differs. GitHub also [signed](https://github.com/ZhenYan1214/Lienhold/attestations)
+   each contract file (SEP-55), so Stellar Lab shows where it was built, under *Build info*:
+   see the links in [deployments/README.md](deployments/README.md).
 5. **Run the tests:** `cargo test` (63 tests; 8 of them play 25 random games each). They
    also pass, with no change to our code, on OpenZeppelin's next version (v0.9.0-rc.1).
 
@@ -216,7 +218,7 @@ To repeat the wizard proof, generate a project with `@openzeppelin/rwa-wizard-cl
 its own build, deploy and `bootstrap-demo-mint.sh` scripts, then
 `./scripts/wizard-proof.sh PATH_TO_PROJECT`.
 
-Contract addresses are in [`deployments/testnet.env`](deployments/testnet.env). Steps
+Contract addresses are in [deployments/README.md](deployments/README.md). Steps
 marked "refused" were rejected in simulation, so they have no transaction. One forbidden
 transfer was sent anyway, and failed on the ledger. The web page
 has no build step and ships an unmodified `@stellar/stellar-sdk` 17.5.0.

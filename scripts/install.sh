@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 TOKEN=${1:?token contract id}; KEY=${2:-issuer}
 export STELLAR_NETWORK=${STELLAR_NETWORK:-testnet}
 W=${WASM_DIR:-$PWD/target/wasm-out}
-if [ -z "${WASM_DIR:-}" ]; then stellar contract build --locked --out-dir "$W" >&2; fi
+if [ -z "${WASM_DIR:-}" ]; then scripts/build.sh "$W" >&2; fi
 LOG=$(mktemp)
 DONE=
 trap '[ -n "$DONE" ] || { echo "Stopped before the install was complete. Run it again when this is solved:" >&2; grep "rror" "$LOG" | head -3 >&2; }' EXIT
