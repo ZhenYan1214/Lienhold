@@ -1,0 +1,26 @@
+== The code of a token on mainnet, copied to testnet
+Mainnet token       CCWXGSHWM235OWOE7JPFKFAIWJYPF2JKXDABMQOMB6BXTBLAT5CK5YT2
+   code             d1ca5dedb3c1a8029c9517aa80293901b4aab4462ba82f93eb3f65065a0f492a
+Mainnet compliance  CCLLAEWGFGWOXGTSGW6TYY3FTOMHBFM3KU6VGQEXRHYX4X4KOXXMY7DC
+   code             0d99a45805a84959350f12fb7655ea90ba21767170f9516028ea9853600f0b24
+== Install
+Token       CC6E7SUMMMUMYDIUEL36XGGGR6GYLFBRQMDQCKRHYM75THGOLWBO5T5K
+Compliance  CD2M22VSHASEJF3VCXG5CHTL224MSEKFXQAO2JNB3JJ3BQSMVEMCG4HE
+Registry    CAADYZNVU4XDLT5PYSQ2WVXCRUJDGF5N6ZSW7E462P3XTRTUAME33Z46
+Enforcer    CDYXLZBVO2PT56OLJPTV7NTZSLD2A5TCZ4NV3PEXEWILBVXWT4GILDE2
+Protected   true
+   PASS module is active (true)
+== Borrower pledges 600,000
+https://stellar.expert/explorer/testnet/tx/8db86cc451076f2e1ebbe082061e715e11774b5c2fb90a7ae1a0a3905276be2d
+   PASS shares did not leave the wallet (1000000)
+== Moving one more than is free is refused
+   PASS refused by the registry, error 7 TokensPledged (yes)
+== Free shares still move
+https://stellar.expert/explorer/testnet/tx/72e62ac74ff7c40378df3a9eff52d9253da28c24fd9bfa9a3b8b4c95c5997619
+   PASS balance after sending 50,000 (950000)
+== After the due date the lender collects
+https://stellar.expert/explorer/testnet/tx/d02ee7cfec81e1c9aea11fc01264d55b9ed8538f01a7cae55f333de76dae6a82
+   PASS lender received (600000)
+   PASS borrower keeps the rest (350000)
+   PASS admin of the token is still the issuer (GD4RSALPO5L5BA3A3IM2REUODDS5AYV7BYZJEA3WPHI432F4B2Q5YVH4)
+ALL PASSED

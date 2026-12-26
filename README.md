@@ -40,7 +40,8 @@ python3 scripts/verify.py   # is the code on testnet this code? needs only Pytho
 3. **Read the logs.** [`wizard-run.txt`](deployments/wizard-run.txt) installs Lienhold on
    a token made by OpenZeppelin's [RWA Wizard](https://github.com/OpenZeppelin/rwa-wizard),
    with its code unchanged. [`testnet-run.txt`](deployments/testnet-run.txt) is the full
-   loan story. Both list transaction hashes.
+   loan story. [`mainnet-code-run.txt`](deployments/mainnet-code-run.txt) runs a pledge on
+   the exact code of a token that is live on mainnet. All list transaction hashes.
 4. **Check the code and the logs:** `python3 scripts/verify.py`. No keys, nothing to
    install. It compares the code each testnet contract runs with this repository's build,
    and looks up every transaction in the logs. CI rebuilds that code on every push and
@@ -123,6 +124,19 @@ but none that records a pledge. Other projects on Stellar lend against fund shar
 moving them into a contract, or by freezing them without a record of the lender. Lienhold
 is the missing record. It is not another lending market: any lending app can use it.
 
+### Who can use it today
+
+I read every contract on Stellar mainnet on 26 December 2026.
+[What I found, and how to count again](docs/mainnet.md).
+
+- **Four SEP-57 tokens are live. Lienhold works with the code of three.** It is early: only
+  one has any supply, and none uses Lienhold yet.
+- **Someone is already trying pledges there, by moving the tokens.** Fifteen contracts wrap
+  BENJI, WTGX, USDM1 and others to pledge them. Seven are in use, with small amounts, and
+  they hold every pledged token themselves.
+- **The largest funds would need an upgrade first.** Spiko's nine funds, about half of the
+  value in October, run on contracts their issuer can upgrade.
+
 ### Who uses it
 
 | Who | Gets | Does |
@@ -185,8 +199,9 @@ an **agent** (who may release or enforce: the bank itself, or a contract such as
   is solved.
 - **Pledges are public.** Lenders need to see who is ahead of them, but so can everyone else:
   the holder, the lender and the amount are open on the ledger.
-- **SEP-57 tokens only.** The standard is a draft, and many assets on Stellar today are
-  classic assets, which cannot call a module.
+- **SEP-57 tokens only.** The standard is a draft, and [four such tokens](docs/mainnet.md)
+  are on mainnet so far. Classic assets, about a third of the value in October, cannot call
+  a module.
 - **A margin call takes time.** If the price crashes during the notice, or the borrower
   does not answer and the shares are worth less than the debt, the lender bears the
   difference. The demo gives two minutes; a real loan would give hours or days.

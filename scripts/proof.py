@@ -1,16 +1,22 @@
 #!/usr/bin/env python3
-"""Turns the two run logs into web/proof-data.js, so the proof page never drifts from them."""
+"""Turns the run logs into web/proof-data.js, so the proof page never drifts from them."""
 import json, pathlib, re
 
 root = pathlib.Path(__file__).resolve().parent.parent
 run = (root / "deployments/testnet-run.txt").read_text(encoding="utf-8")
 wiz = (root / "deployments/wizard-run.txt").read_text(encoding="utf-8")
-for name, text in (("testnet-run", run), ("wizard-run", wiz)):
+real = (root / "deployments/mainnet-code-run.txt").read_text(encoding="utf-8")
+for name, text in (("testnet-run", run), ("wizard-run", wiz), ("mainnet-code-run", real)):
     if "ALL PASSED" not in text:
         raise SystemExit(f"{name}.txt did not pass")
 tx = lambda label: re.search(rf"PASS  {re.escape(label)}  tx=([0-9a-f]{{64}})", run).group(1)
-after = lambda head: re.search(rf"== {re.escape(head)}\n(?:https://\S*/tx/)([0-9a-f]{{64}})", wiz).group(1)
-field = lambda name: re.search(rf"^{name}\s+(C[A-Z2-7]{{55}})", wiz, re.M).group(1)
+after = lambda log, head: re.search(rf"== {re.escape(head)}\n(?:https://\S*/tx/)([0-9a-f]{{64}})", log).group(1)
+field = lambda log, name: re.search(rf"^{name}\s+(C[A-Z2-7]{{55}})", log, re.M).group(1)
+pledge_run = lambda log: {
+    "pledge": after(log, "Borrower pledges 600,000"),
+    "free": after(log, "Free shares still move"),
+    "claim": after(log, "After the due date the lender collects"),
+}
 data = {
     "loan": {
         "accept": tx("borrower accepts loan A"),
@@ -30,13 +36,13 @@ data = {
         "move": tx("issuer moves the lost wallet's shares to the new one"),
         "repay": tx("new wallet repays the loan"),
     },
-    "wizard": {
-        "pledge": after("Borrower pledges 600,000"),
-        "free": after("Free shares still move"),
-        "claim": after("After the due date the lender collects"),
-    },
-    "wizardToken": field("Token"),
-    "wizardRegistry": field("Registry"),
+    "wizard": pledge_run(wiz),
+    "wizardToken": field(wiz, "Token"),
+    "wizardRegistry": field(wiz, "Registry"),
+    "mainnet": pledge_run(real),
+    "mainnetOriginal": field(real, "Mainnet token"),
+    "mainnetToken": field(real, "Token"),
+    "mainnetRegistry": field(real, "Registry"),
 }
 (root / "web/proof-data.js").write_text(
     "// Written by scripts/proof.py from the logs in deployments/.\nwindow.PROOF = " + json.dumps(data, indent=2) + ";\n",
