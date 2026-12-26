@@ -55,7 +55,7 @@ body:not(.intro) .only-intro, .intro .only-app { display: none !important; }
 .ticket { position: absolute; left: clamp(1rem, 4%, 2.2rem); right: clamp(1rem, 4%, 2.2rem); bottom: -2.6rem; display: flex; align-items: center; gap: 1rem; background: #fff; color: var(--ink); border-radius: 14px; padding: .85rem .8rem .85rem 1rem; box-shadow: 0 24px 50px -14px #000a; }
 .ticket .msg { display: flex; align-items: center; gap: .85rem; flex: 1; animation: rise .45s var(--ease); } .ticket .msg > .icon { width: 2.1rem; height: 2.1rem; padding: .5rem; border-radius: 50%; color: var(--good); background: #e2f3ec; } .ticket.no .msg > .icon { color: var(--bad); background: #fbe6df; }
 .ticket p { color: var(--soft); font-size: .92rem; line-height: 1.35; } .ticket strong { display: block; color: var(--ink); font-weight: 600; font-size: 1rem; }
-.flip { width: 44px; height: 44px; border: 0; background: none; color: #8b98a3; cursor: pointer; display: grid; place-items: center; border-radius: 10px; font-size: 1.15rem; } .flip:hover { background: #f1f3f3; color: var(--ink); }
+.flip { width: 44px; height: 44px; border: 0; background: none; color: #64727d; cursor: pointer; display: grid; place-items: center; border-radius: 10px; font-size: 1.15rem; } .flip:hover { background: #f1f3f3; color: var(--ink); }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 
 /* the certificate */
@@ -131,7 +131,7 @@ i.A.ice { background: repeating-linear-gradient(135deg, var(--ice) 0 3px, var(--
 .fields { display: grid; grid-template-columns: 1fr 1fr; gap: .9rem; } .fields label:last-child { grid-column: 1 / -1; } label { display: grid; gap: .35rem; font-size: .92rem; font-weight: 500; } .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .7rem; align-items: end; }
 input, select { font: inherit; font-size: 1.05rem; width: 100%; min-height: 50px; padding: .5rem .9rem; border: 1px solid #c4ccd2; border-radius: 11px; background: #fff; color: inherit; transition: border-color .15s, box-shadow .15s; } input:hover, select:hover { border-color: #8d9aa5; } input:focus, select:focus { outline: 0; border-color: var(--free); box-shadow: 0 0 0 3px #2f649433; }
 select { appearance: none; padding-right: 2.4rem; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%235a6a79' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6.5l4 4 4-4'/%3E%3C/svg%3E") no-repeat right .8rem center / 1.05rem; }
-.activity ol { max-height: 19rem; overflow: auto; margin-top: .5rem; } .activity li { padding: .8rem 0; border-top: 1px solid var(--line); } .activity li:first-child { border: 0; } .activity .icon:first-child { width: 1.35rem; height: 1.35rem; padding: .28rem; } .activity time { color: #8b98a3; font-size: .85rem; } .empty { color: var(--soft); }
+.activity ol { max-height: 19rem; overflow: auto; margin-top: .5rem; } .activity li { padding: .8rem 0; border-top: 1px solid var(--line); } .activity li:first-child { border: 0; } .activity .icon:first-child { width: 1.35rem; height: 1.35rem; padding: .28rem; } .activity time { color: #64727d; font-size: .85rem; } .empty { color: var(--soft); }
 
 /* wallet check */
 .lookup { padding-block: clamp(3.5rem, 7vw, 6rem); } body:not(.intro) .lookup { border-top: 1px solid var(--line); background: #fff; padding-block: clamp(2.5rem, 5vw, 4rem); } .lookup .wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 2rem clamp(2rem, 5vw, 5rem); align-items: center; }
@@ -177,3 +177,7 @@ select { appearance: none; padding-right: 2.4rem; background: #fff url("data:ima
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .45s; }
 ::view-transition { pointer-events: none; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.latest:focus { outline: none; } .latest:focus-visible { outline: 3px solid #2f649466; outline-offset: 2px; }
+.proof { min-height: 100svh; }
+@media (max-width: 560px) { .hero::before { background-image: linear-gradient(100deg, #052844 14%, #052844cc 46%, #05284438 100%), linear-gradient(#05284400 60%, #052844), url(img/city-s.webp); } }

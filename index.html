@@ -8,8 +8,13 @@
 <meta name="theme-color" content="#052844">
 <meta property="og:title" content="Lienhold">
 <meta property="og:description" content="Borrow against fund shares that never leave your wallet.">
-<meta property="og:image" content="https://raw.githubusercontent.com/ZhenYan1214/Lienhold/main/docs/assets/banner.png">
+<meta property="og:image" content="https://zhenyan1214.github.io/Lienhold/img/share.png">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='227 227 800 800'%3E%3Crect x='227' y='227' width='800' height='800' rx='150' fill='%230d2b45'/%3E%3Cpath d='M437 322H520V700A57 57 0 0 0 577 757H930V833A100 100 0 0 1 830 933H492A168 168 0 0 1 324 765V435A113 113 0 0 1 437 322Z' fill='%23fff'/%3E%3Cpath d='M552 322H853A77 77 0 0 1 930 399V694.5L741 610 552 694.5Z' fill='%23f0b429'/%3E%3C/svg%3E">
+<link rel="preload" as="image" href="img/city.webp" media="(min-width: 561px)">
+<link rel="preload" as="image" href="img/city-s.webp" media="(max-width: 560px)">
+<link rel="modulepreload" href="app.js"><link rel="modulepreload" href="chain.js"><link rel="modulepreload" href="text.js">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="style.css">
@@ -43,10 +48,11 @@
           <button class="btn gold" data-start type="button">Try the live demo</button>
           <a class="btn glass" href="#film"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 2.8v10.400L13 8z"/></svg>Watch the film</a>
         </div>
-        <p class="fine" id="startNote" aria-live="polite"></p>
+        <p class="fine" id="startNote" aria-live="polite">Real testnet transactions. No wallet, no sign-up.</p>
       </div>
       <div class="stage">
-        <article class="cert" id="heroCert"></article>
+        <article class="cert" id="heroCert"><header><div><h2>Treasury Fund (demo)</h2><span class="who">Example wallet</span></div><span class="price" hidden></span></header><div class="sums"><p class="total"><strong>1,000,000</strong> shares</p><p class="cash"></p></div>
+          <div class="sheet" role="img" aria-label="Bank A 600,000, Bank B 250,000, Free 150,000"><i class="A" style="--i:0"></i><i class="A" style="--i:1"></i><i class="A" style="--i:2"></i><i class="A" style="--i:3"></i><i class="A" style="--i:4"></i><i class="A" style="--i:5"></i><i class="A" style="--i:6"></i><i class="A" style="--i:7"></i><i class="A" style="--i:8"></i><i class="A" style="--i:9"></i><i class="A" style="--i:10"></i><i class="A" style="--i:11"></i><i class="A" style="--i:12"></i><i class="A" style="--i:13"></i><i class="A" style="--i:14"></i><i class="A" style="--i:15"></i><i class="A" style="--i:16"></i><i class="A" style="--i:17"></i><i class="A" style="--i:18"></i><i class="A" style="--i:19"></i><i class="A" style="--i:20"></i><i class="A" style="--i:21"></i><i class="A" style="--i:22"></i><i class="A" style="--i:23"></i><i class="A" style="--i:24"></i><i class="A" style="--i:25"></i><i class="A" style="--i:26"></i><i class="A" style="--i:27"></i><i class="A" style="--i:28"></i><i class="A" style="--i:29"></i><i class="A" style="--i:30"></i><i class="A" style="--i:31"></i><i class="A" style="--i:32"></i><i class="A" style="--i:33"></i><i class="A" style="--i:34"></i><i class="A" style="--i:35"></i><i class="A" style="--i:36"></i><i class="A" style="--i:37"></i><i class="A" style="--i:38"></i><i class="A" style="--i:39"></i><i class="A" style="--i:40"></i><i class="A" style="--i:41"></i><i class="A" style="--i:42"></i><i class="A" style="--i:43"></i><i class="A" style="--i:44"></i><i class="A" style="--i:45"></i><i class="A" style="--i:46"></i><i class="A" style="--i:47"></i><i class="A" style="--i:48"></i><i class="A" style="--i:49"></i><i class="A" style="--i:50"></i><i class="A" style="--i:51"></i><i class="A" style="--i:52"></i><i class="A" style="--i:53"></i><i class="A" style="--i:54"></i><i class="A" style="--i:55"></i><i class="A" style="--i:56"></i><i class="A" style="--i:57"></i><i class="A" style="--i:58"></i><i class="A" style="--i:59"></i><i class="B" style="--i:60"></i><i class="B" style="--i:61"></i><i class="B" style="--i:62"></i><i class="B" style="--i:63"></i><i class="B" style="--i:64"></i><i class="B" style="--i:65"></i><i class="B" style="--i:66"></i><i class="B" style="--i:67"></i><i class="B" style="--i:68"></i><i class="B" style="--i:69"></i><i class="B" style="--i:70"></i><i class="B" style="--i:71"></i><i class="B" style="--i:72"></i><i class="B" style="--i:73"></i><i class="B" style="--i:74"></i><i class="B" style="--i:75"></i><i class="B" style="--i:76"></i><i class="B" style="--i:77"></i><i class="B" style="--i:78"></i><i class="B" style="--i:79"></i><i class="B" style="--i:80"></i><i class="B" style="--i:81"></i><i class="B" style="--i:82"></i><i class="B" style="--i:83"></i><i class="B" style="--i:84"></i><i class="free" style="--i:85"></i><i class="free" style="--i:86"></i><i class="free" style="--i:87"></i><i class="free" style="--i:88"></i><i class="free" style="--i:89"></i><i class="free" style="--i:90"></i><i class="free" style="--i:91"></i><i class="free" style="--i:92"></i><i class="free" style="--i:93"></i><i class="free" style="--i:94"></i><i class="free" style="--i:95"></i><i class="free" style="--i:96"></i><i class="free" style="--i:97"></i><i class="free" style="--i:98"></i><i class="free" style="--i:99"></i></div><dl><div><dt><i class="A"></i>Bank A</dt><dd>600,000</dd></div><div><dt><i class="B"></i>Bank B</dt><dd>250,000</dd></div><div><dt><i class="free"></i>Free</dt><dd>150,000</dd></div></dl></article>
         <div class="ticket" id="ticket"></div>
       </div>
     </div></section>
@@ -55,7 +61,7 @@
       <div class="lead2">
         <h2>Billions sit on Stellar. Almost none of it can back a loan.</h2>
         <dl>
-          <div><dt>Real-world assets on Stellar</dt><dd>$3.56B</dd></div>
+          <div><dt>Real-world assets on Stellar in October</dt><dd>$3.56B</dd></div>
           <div><dt>Posted as loan collateral</dt><dd>0.1%</dd></div>
         </dl>
       </div>
@@ -89,6 +95,7 @@
   </div>
 
   <section class="app wrap" id="app" hidden>
+    <h1 class="sr">Lienhold demo</h1>
     <div class="guide" id="guide"></div>
     <div class="left">
       <article class="cert" id="cert"></article>
@@ -97,7 +104,7 @@
     </div>
     <div class="right">
       <div class="panel" id="panel"></div>
-      <div class="activity"><h2>Activity</h2><ol id="log" aria-live="polite"></ol></div>
+      <div class="activity"><h2>Activity</h2><ol id="log"></ol></div>
     </div>
   </section>
 
