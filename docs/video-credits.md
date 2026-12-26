@@ -9,6 +9,7 @@
   the two banks are an example.
 - The demo screens and the failed transfer are real:
   [the transaction on Stellar testnet](https://stellar.expert/explorer/testnet/tx/26505b738448e26d0b9e75fca268a97ff007a4dc84249e56fa32ff937c6ea33f).
+  The page logo in those screens was swapped for the new one afterwards.
 
 Photos, all from Wikimedia Commons and recoloured:
 
