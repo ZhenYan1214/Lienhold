@@ -31,7 +31,7 @@ export const T = {
     no: { send: (n) => `Sending ${n} shares was refused`, accept: "Loan not accepted", offer: "Offer not made", repay: "Not repaid", claim: "Not collected", cancel: "Not cancelled", freeze: "Not frozen", start: "The demo did not start", load: "Could not load your wallets",
       price: "Price not changed", call: "Margin call not made", add: "No shares added", back: "No shares taken back", pay: "Not paid", end: "The margin call is still open" },
     why: { pledged: "Some of them are pledged to a bank.", notDue: "The loan is not due yet.", cover: "The shares are not worth enough for this loan.", covered: "The shares still cover the loan.", price: "There is no fresh price right now. Try again in a few minutes.", balance: "There are not enough free shares.", cash: "There is not enough cash in this wallet.", frozenShares: "Some of them are frozen by the issuer.", nothing: "The shares are frozen by the issuer right now.",
-      terms: "Check the amounts. The offer may also have expired.", network: "Testnet did not answer. Check your connection and try again.", other: (c) => `The contract refused with error ${c}.` },
+      terms: "Check the amounts. The offer may also have expired.", network: "Testnet is busy or did not answer. Try again in a moment.", other: (c) => `The contract refused with error ${c}.` },
     badNumber: "Enter a number above 0.",
   },
   zh: {
@@ -66,7 +66,7 @@ export const T = {
     no: { send: (n) => `轉出 ${n} 份被拒絕`, accept: "沒有接受成功", offer: "沒有提出成功", repay: "沒有還款成功", claim: "沒有收取成功", cancel: "沒有取消成功", freeze: "沒有凍結成功", start: "試玩沒有啟動", load: "無法讀取你的錢包",
       price: "價格沒有更改", call: "沒有提出追加要求", add: "沒有補上份額", back: "沒有取回份額", pay: "沒有還款成功", end: "追加要求還沒結束" },
     why: { pledged: "其中有份額已抵押給銀行。", notDue: "借款還沒到期。", cover: "這些份額的價值不夠擔保這筆借款。", covered: "份額的價值還足夠擔保借款。", price: "目前沒有最新價格，請過幾分鐘再試。", balance: "可動用的份額不夠。", cash: "這個錢包的現金不夠。", frozenShares: "其中有份額被發行方凍結。", nothing: "份額目前被發行方凍結。",
-      terms: "請檢查金額，提議也可能已過期。", network: "測試網沒有回應，請檢查網路後再試。", other: (c) => `合約拒絕了，錯誤代碼 ${c}。` },
+      terms: "請檢查金額，提議也可能已過期。", network: "測試網太忙或沒有回應，請稍後再試。", other: (c) => `合約拒絕了，錯誤代碼 ${c}。` },
     badNumber: "請輸入大於 0 的數字。",
   },
 };
