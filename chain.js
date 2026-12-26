@@ -5,6 +5,9 @@ const RPC = "https://soroban-testnet.stellar.org";
 const PASS = S.Networks.TESTNET;
 export const UNIT = 10_000_000n;
 
+/** The page listens here to show which part of a transaction is running. */
+export const progress = { at: () => {} };
+
 const server = new S.rpc.Server(RPC);
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
@@ -35,6 +38,8 @@ function specFor(id) {
   found.catch(() => delete specs[id]);
   return found;
 }
+/** Fetches the interfaces the demo needs while the visitor still reads, so it opens sooner. */
+export const warm = () => [C.PLAY, C.LOAN, C.NAV, C.CASH].forEach(specFor);
 async function client(id, key) {
   const opts = { contractId: id, rpcUrl: RPC, networkPassphrase: PASS };
   if (key) {
@@ -110,8 +115,11 @@ export async function send(key, id, method, args) {
   // A transaction is built on the state of a moment ago. If someone else changed that
   // state first (a new price, say), the network rejects it whole, so it is safe to rebuild.
   for (let left = 1; ; left--) {
+    progress.at("check");
     const tx = await steady(async () => check(await (await client(id, key))[method](args, { timeoutInSeconds: 60 })));
+    progress.at("sign");
     await tx.sign();
+    progress.at("confirm");
     const { hash, status, value } = await settle(tx.signed);
     if (status === "SUCCESS") return { hash, result: value && tx.options.parseResultXdr(value) };
     if (!left) throw new Error(`transaction ${hash}`);
@@ -137,6 +145,7 @@ export async function sendAnyway(key, id, method, args, allowed) {
     .addOperation(S.Operation.invokeContractFunction({ contract: id, function: method, args: scArgs, auth }))
     .build();
   signed.sign(key);
+  progress.at("confirm");
   const { hash, status, ledger } = await settle(signed);
   // Only a transaction that made it into a ledger and failed there proves anything.
   return ledger && status === "FAILED" ? hash : null;

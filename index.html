@@ -3,34 +3,93 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Lienhold: borrow against fund shares that never leave the wallet</title>
+<title>Lienhold: borrow against fund shares that never leave your wallet</title>
 <meta name="description" content="A pledge registry for regulated tokens on Stellar. Pledged shares stay in the holder's wallet, locked and tagged with the lender's name.">
+<meta name="theme-color" content="#052844">
+<meta property="og:title" content="Lienhold">
+<meta property="og:description" content="Borrow against fund shares that never leave your wallet.">
+<meta property="og:image" content="https://raw.githubusercontent.com/ZhenYan1214/Lienhold/main/docs/assets/banner.png">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='227 227 800 800'%3E%3Crect x='227' y='227' width='800' height='800' rx='150' fill='%230d2b45'/%3E%3Cpath d='M437 322H520V700A57 57 0 0 0 577 757H930V833A100 100 0 0 1 830 933H492A168 168 0 0 1 324 765V435A113 113 0 0 1 437 322Z' fill='%23fff'/%3E%3Cpath d='M552 322H853A77 77 0 0 1 930 399V694.5L741 610 552 694.5Z' fill='%23f0b429'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body class="intro">
-<a class="skip" href="#main" data-t="skip"></a>
+<svg hidden aria-hidden="true">
+  <symbol id="logo" viewBox="324 322 606 611"><path class="L" d="M437 322H520V700A57 57 0 0 0 577 757H930V833A100 100 0 0 1 830 933H492A168 168 0 0 1 324 765V435A113 113 0 0 1 437 322Z"/><path class="T" d="M552 322H853A77 77 0 0 1 930 399V694.5L741 610 552 694.5Z"/></symbol>
+</svg>
+<a class="skip" href="#main">Skip to content</a>
+
 <header class="top"><div class="wrap">
-  <a class="brand" href="./"><svg viewBox="324 322 606 611" aria-hidden="true"><path d="M437 322H520V700A57 57 0 0 0 577 757H930V833A100 100 0 0 1 830 933H492A168 168 0 0 1 324 765V435A113 113 0 0 1 437 322Z"/><path class="tag" d="M552 322H853A77 77 0 0 1 930 399V694.5L741 610 552 694.5Z"/></svg>Lienhold</a>
-  <span class="net" data-t="net"></span>
-  <a class="plain" href="proof.html" data-t="proof"></a>
-  <a class="plain" href="https://github.com/ZhenYan1214/Lienhold" target="_blank" rel="noopener">GitHub</a>
-  <button class="plain" id="lang" type="button"></button>
+  <a class="brand" href="./"><svg aria-hidden="true"><use href="#logo"/></svg>Lienhold</a>
+  <span class="net"><i></i>Testnet</span>
+  <nav>
+    <a class="only-intro" href="#how">How it works</a>
+    <a class="only-intro" href="#check">Check a wallet</a>
+    <a href="proof.html">Proof</a>
+    <a href="https://github.com/ZhenYan1214/Lienhold" target="_blank" rel="noopener">GitHub</a>
+  </nav>
+  <button class="btn small gold only-intro" data-start type="button">Open the demo</button>
+  <button class="btn small line only-app" id="over" type="button">Start over</button>
 </div></header>
+
 <main id="main">
-  <section class="hero"><div class="wrap">
-    <div class="pitch">
-      <h1 data-t="h1"></h1>
-      <p data-t="lead"></p>
-      <button class="btn" id="start" type="button"></button>
-      <p class="fine" id="startNote" aria-live="polite"></p>
-    </div>
-    <article class="cert" id="heroCert"></article>
-  </div></section>
+  <div class="only-intro">
+    <section class="hero"><div class="wrap">
+      <div class="pitch">
+        <h1>Borrow against fund shares that never leave your wallet</h1>
+        <p>Lienhold locks only the part you pledge, and records which lender it is for.</p>
+        <div class="acts">
+          <button class="btn gold" data-start type="button">Try the live demo</button>
+          <a class="btn glass" href="#film"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 2.8v10.400L13 8z"/></svg>Watch the film</a>
+        </div>
+        <p class="fine" id="startNote" aria-live="polite"></p>
+      </div>
+      <div class="stage">
+        <article class="cert" id="heroCert"></article>
+        <div class="ticket" id="ticket"></div>
+      </div>
+    </div></section>
+
+    <section class="gap wrap" id="why">
+      <div class="lead2">
+        <h2>Billions sit on Stellar. Almost none of it can back a loan.</h2>
+        <dl>
+          <div><dt>Real-world assets on Stellar</dt><dd>$3.56B</dd></div>
+          <div><dt>Posted as loan collateral</dt><dd>0.1%</dd></div>
+        </dl>
+      </div>
+      <div class="ways" id="ways"></div>
+      <p class="source">Figures: <a href="https://www.redstone.finance/research/next-phase-rwa-stellar-2026/" target="_blank" rel="noopener">RedStone Research</a>, 16 October 2026</p>
+    </section>
+
+    <section class="how" id="how"><div class="wrap">
+      <h2>One module on a token that already exists</h2>
+      <div class="steps">
+        <article>
+          <ul class="ui mods" aria-hidden="true"><li>Holder limit<b>On</b></li><li>Country rules<b>On</b></li><li class="new"><svg><use href="#logo"/></svg>Lienhold<b>Added</b></li></ul>
+          <h3>The issuer adds it once</h3><p>No new token, and no power for us.</p>
+        </article>
+        <article>
+          <div class="ui sign" aria-hidden="true"><p><span>Pledge to Bank A</span><b>600,000 shares</b></p><p><span>Receive now</span><b>$500,000</b></p><i>Sign</i></div>
+          <h3>The holder signs one pledge</h3><p>The cash arrives in the same transaction.</p>
+        </article>
+        <article>
+          <ul class="ui ends" aria-hidden="true"><li><i class="g"></i>Repaid<b>All unlocks</b></li><li><i class="y"></i>Price falls<b>Margin call</b></li><li><i class="r"></i>Not paid<b>Debt + 1%</b></li></ul>
+          <h3>The rules do the rest</h3><p>Whatever the lender is not owed unlocks again.</p>
+        </article>
+      </div>
+    </div></section>
+
+    <section class="film" id="film"><div class="wrap">
+      <div><h2>The whole story in two minutes</h2><p>From a Friday evening cash problem to a pledge that solves it.</p></div>
+      <div class="player"><video id="movie" src="demo.mp4" poster="img/film.webp" preload="none" playsinline></video>
+        <button type="button" id="play" aria-label="Play the film"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 2.8v10.400L13 8z"/></svg></button></div>
+    </div></section>
+  </div>
 
   <section class="app wrap" id="app" hidden>
+    <div class="guide" id="guide"></div>
     <div class="left">
       <article class="cert" id="cert"></article>
       <div class="banks" id="banks"></div>
@@ -38,29 +97,44 @@
     </div>
     <div class="right">
       <div class="panel" id="panel"></div>
-      <div class="activity"><h2 data-t="log"></h2><ol id="log" aria-live="polite"></ol></div>
+      <div class="activity"><h2>Activity</h2><ol id="log" aria-live="polite"></ol></div>
     </div>
   </section>
 
-  <section class="steps wrap" id="steps"></section>
-
-  <section class="lookup"><div class="wrap">
+  <section class="lookup" id="check"><div class="wrap">
     <div>
-      <h2 data-t="lookT"></h2>
-      <p data-t="lookP"></p>
+      <h2>Check a wallet before you lend</h2>
+      <p>Every pledge is public, like a lien search on a house.</p>
       <form id="look">
-        <label for="lookAddr" data-t="lookL"></label>
-        <div class="row"><input id="lookAddr" autocomplete="off" spellcheck="false"><button class="btn" type="submit" data-t="lookB"></button></div>
+        <label for="lookAddr">Wallet address</label>
+        <div class="row"><input id="lookAddr" autocomplete="off" spellcheck="false"><button class="btn" type="submit">Check</button></div>
       </form>
     </div>
     <div id="lookOut" class="report" aria-live="polite"></div>
   </div></section>
 
-  <footer class="wrap foot">
-    <details><summary data-t="limitsT"></summary><ul id="limits"></ul></details>
-    <details><summary data-t="contractsT"></summary><ul id="contracts"></ul></details>
-  </footer>
+  <section class="close only-intro"><div class="wrap">
+    <h2>Nothing to take on trust</h2>
+    <ul>
+      <li><b>20</b>live checks you can rerun</li>
+      <li><b>63</b>contract tests, all passing</li>
+      <li><b>Signed</b>by GitHub, so the source matches what runs</li>
+    </ul>
+    <div class="acts"><button class="btn gold" data-start type="button">Try the live demo</button><a class="btn glass" href="proof.html">See the proof</a></div>
+  </div></section>
 </main>
+
+<footer class="foot"><div class="wrap">
+  <div class="about"><a class="brand" href="./"><svg aria-hidden="true"><use href="#logo"/></svg>Lienhold</a><p>Testnet prototype, not audited. The fund, its price and the dollars are test assets.</p></div>
+  <details><summary>What it does not solve</summary><ul id="limits"></ul></details>
+  <details><summary>Contracts on testnet</summary><ul id="contracts"></ul></details>
+</div></footer>
+
+<div class="opening" id="opening" hidden role="status">
+  <svg viewBox="324 322 606 611" aria-hidden="true"><mask id="draw" maskUnits="userSpaceOnUse" x="300" y="290" width="660" height="670"><path d="M421 300V846H950" pathLength="1"/></mask><path class="L" mask="url(#draw)" d="M437 322H520V700A57 57 0 0 0 577 757H930V833A100 100 0 0 1 830 933H492A168 168 0 0 1 324 765V435A113 113 0 0 1 437 322Z"/><path class="T" d="M552 322H853A77 77 0 0 1 930 399V694.5L741 610 552 694.5Z"/></svg>
+  <h2>Setting up your demo</h2>
+  <ol id="stages"></ol>
+</div>
 <noscript>This demo needs JavaScript.</noscript>
 <script src="vendor/stellar-sdk.min.js"></script>
 <script src="config.js"></script>
