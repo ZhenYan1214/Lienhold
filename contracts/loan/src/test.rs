@@ -1222,3 +1222,85 @@ macro_rules! fuzz_shards {
 }
 // Split so the shards run in parallel.
 fuzz_shards!(fuzz_a 1..26, fuzz_b 26..51, fuzz_c 51..76, fuzz_d 76..101, fuzz_e 101..126, fuzz_f 126..151, fuzz_g 151..176, fuzz_h 176..201);
+
+/// The issuer moves a lost wallet's balance to `new`, the way SEP-57 tokens allow.
+fn recover(t: &T) -> Address {
+    let new = Address::generate(&t.e);
+    t.ident.approve_holder(&new, &t.issuer);
+    t.ident.set_recovery(&t.borrower, &new);
+    t.fund.recover_balance(&t.borrower, &new, &t.issuer);
+    StellarAssetClient::new(&t.e, &t.cash.address).mint(&new, &100);
+    new
+}
+
+#[test]
+fn a_borrower_who_lost_the_wallet_can_still_use_the_loan() {
+    let t = setup();
+    let id = t.open(60);
+    let new = recover(&t);
+    let signed_by = |who: &Address| assert_eq!(&t.e.auths()[0].0, who);
+    t.loan.pay_down(&id, &11);
+    signed_by(&new);
+    t.loan.add_collateral(&id, &10);
+    signed_by(&new);
+    t.loan.remove_collateral(&id, &20);
+    signed_by(&new);
+    assert_eq!(t.reg.pledged(&t.fund.address, &new), 50);
+    t.loan.repay(&id);
+    signed_by(&new);
+    assert_eq!((t.cash.balance(&new), t.reg.pledged(&t.fund.address, &new)), (49, 0));
+}
+
+#[test]
+fn a_recovered_wallet_can_sign_the_allowance_again() {
+    let t = setup();
+    t.fund.revoke_role(&t.enf.address, &symbol_short!("seizer"), &t.issuer);
+    let id = t.open(60);
+    let new = recover(&t);
+    t.past_due();
+    assert!(t.loan.try_claim_default(&id).is_err());
+    t.reg.renew(&new, &t.fund.address);
+    assert_eq!(t.e.auths()[0].0, new);
+    assert_eq!(t.loan.claim_default(&id), 52);
+    // Never more than what is pledged, and nothing if nothing is.
+    is_err(t.reg.try_renew(&new, &t.fund.address), PledgeError::NothingToEnforce as u32);
+}
+
+#[test]
+fn only_the_owner_can_renew_the_allowance() {
+    let t = setup();
+    t.pledge(&t.lender, 60);
+    t.e.set_auths(&[]);
+    assert!(t.reg.try_renew(&t.borrower, &t.fund.address).is_err());
+}
+
+#[test]
+fn a_bank_that_could_never_receive_the_shares_cannot_lend() {
+    let t = setup();
+    let bank = Address::generate(&t.e);
+    StellarAssetClient::new(&t.e, &t.cash.address).mint(&bank, &100);
+    let terms = Terms { lender: bank.clone(), ..t.terms(60) };
+    is_err(t.loan.try_offer(&terms), LoanError::LenderNotApproved as u32);
+    t.ident.approve_holder(&bank, &t.issuer);
+    t.loan.offer(&terms);
+}
+
+#[test]
+fn the_longest_loan_can_still_be_collected_a_month_late() {
+    let t = setup();
+    t.fund.revoke_role(&t.enf.address, &symbol_short!("seizer"), &t.issuer);
+    // The real network's limit: an allowance lives at most 180 days.
+    t.e.ledger().set_max_entry_ttl(180 * 17_280);
+    let day = 86_400;
+    // The worst moment to sign: just before the end date of allowances moves on.
+    t.e.ledger().set_sequence_number(30 * 17_280 - 1);
+    let terms = |days: u64| Terms { due: days * day, ..t.terms(60) };
+    is_err(t.loan.try_offer(&Terms { due: 120 * day + 1, ..t.terms(60) }), LoanError::TermTooLong as u32);
+    let id = t.loan.offer(&terms(120));
+    t.loan.accept(&id);
+    t.e.ledger().set_sequence_number((30 + 149) * 17_280);
+    t.e.ledger().set_timestamp(149 * day);
+    t.nav(ONE, 149 * day);
+    t.fx(CASH_ONE, 149 * day);
+    assert_eq!(t.loan.claim_default(&id), 52);
+}

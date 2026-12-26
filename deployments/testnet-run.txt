@@ -1,47 +1,59 @@
 == 0. Start with exactly 1,000,000 shares
-PASS  lender gets $1,500,000 to lend  tx=995581d051873472cde0e3482f97bfd36e87ccb6d8b72118e243b86093c51de3
+PASS  lender gets $1,500,000 to lend  tx=d7693b58e00d59656334ed6c1fcc5aa78e6193a3396db128ae0406abb21a282b
 == 1. Borrow: 600,000 of 1,000,000 shares pledged, none leave the wallet
-PASS  lender offers loan A  tx=8fbce75343426db419f2ba9804d31c7f44807fa62cdf85c29f431c218f0a074f
-PASS  borrower accepts loan A  tx=a10f912c10cb232f93a3a982969db03919431f91ae5f2c3feff11cefbf6d0766
+PASS  lender offers loan A  tx=c5db1aa31059f3b062d9ca1467f0590318fdc6a22566ece38cf53d902d6c5ef5
+PASS  borrower accepts loan A  tx=9f7418b1841a535f82628088c3a387b07628ea2ef1d6b1cb5bd4ca73349dbc41
 PASS  borrower still holds all shares = "10000000000000"
 PASS  moving 410,000 shares (only 400,000 are free)  refused with error #7
-PASS  the same transfer sent anyway, failed on the ledger  tx=a9442a7448db621a57ed9fffb58b91e7733eec9bf79d9ed835a7f451252739db
-PASS  moving 50,000 free shares  tx=d821b1e83f9f30edaeab601d64311e855e28b018e1e3295b327ba3fdc8e10b4c
+PASS  the same transfer sent anyway, failed on the ledger  tx=f7352453e69990a95d766f8cbb199b035cae47e5c0a919c15288b941f09ad689
+PASS  moving 50,000 free shares  tx=3c625e6becfe610e5d23f6c8febdd66db1d35cb84d5bfb80fb264156defdf13d
 PASS  lender claiming before the due date  refused with error #3
 == 2. Repay: everything unlocks
-PASS  repay loan A  tx=2366372da938fa4bcbcb5bce3fb19c310c7c1ab9e40adb441e1f5317d91c815b
+PASS  repay loan A  tx=91cdd03b263e6496af25fab56a52c4dc890386fdfa53bc962a81e7b4563709ef
 PASS  pledged amount = "0"
-PASS  moving 360,000 shares, more than was free during the loan  tx=5b3d57c0bd655c7d99c875221c6105f865f153d94fc172d587299639155ce5e0
+PASS  moving 360,000 shares, more than was free during the loan  tx=551236e8bb9a35242876876fe005d58697084a7b4d157c12062fc4b99a78f4e9
 == 3. Default: lender gets shares worth the debt, the rest unlocks
-PASS  lender offers loan B  tx=4b43980983843e26968ea5c783045e6d1c4e2759191e9afd48c0174ac5a27e44
-PASS  borrower accepts loan B  tx=09d63693f51955bb5c1b1fedbb7d541d6e5885e01d781f499285567a1e6abaf0
-PASS  lender claims after the due date  tx=24d6daf2f560873088c010555132ae21c8dba2c5c796a2a5f5f7ef53b1549298
-PASS  lender received exactly that = "5050735128700"
-PASS  borrower keeps every other share = "849264871300"
-shares paid 505,073.51 of 590,000 pledged, expected 505,073.51 at USDC $0.99965
+PASS  lender offers loan B  tx=dc0e361e622102758d16a47c7d7c858d684b7970ed98e0b319a711918af70271
+PASS  borrower accepts loan B  tx=079b934f36e6ffcbe6b0e6300d136b9c96d3e521a0ccc80683151fa8d7009084
+PASS  lender claims after the due date  tx=31a0d120b4617c93f293c18f27394f077a5bf64dba6e522e0a357c4f6f117018
+PASS  lender received exactly that = "5052107733597"
+PASS  borrower keeps every other share = "847892266403"
+shares paid 505,210.77 of 590,000 pledged, expected 505,210.77 at USDC $0.99992
 PASS  payout matches an independent calculation (within 2%, the price can tick)
 PASS  pledged amount = "0"
 == 4. Margin call: the borrower adds shares at $0.92 and takes them back at $1.00
-PASS  issuer tops up  tx=2b5ce999a21814beafe2c693f4fcb7eec6a24705eab07f7b5b887b22178db48d
-PASS  lender offers loan C  tx=8ac0b5744fa413a6ceae4d0e70c561a26b883ff72b0f8280f1b9929776dfd199
-PASS  borrower accepts loan C  tx=9ab3a67c64485ac888495280f9267cb83a86122e90865861d775bff130e7199c
+PASS  issuer tops up  tx=237a980b359e8907a5306eb82044512afe2f64f5464d1f4cd1039da3c91c57c3
+PASS  lender offers loan C  tx=e296f7fd30a5b3233cd62a29f0339247be0202aaab177a92fb2675dda52df949
+PASS  borrower accepts loan C  tx=66506d70b69ad227f136144fcd2d75d4fdb8c352066d2ca2df863415a14ac76c
 PASS  margin call at $1.00  refused with error #11
-PASS  fund price is now $0.92  tx=2492d7d9f7c976c0085a9e3e5cea2f2093f59008c6e13281bb18f151086012d9
-PASS  margin call  tx=4ea5052ce588df501ac98158f00b02235e3218f8fb141767929d2d41c6351615
+PASS  fund price is now $0.92  tx=40899da8af10aebe10f078c92c1f302398633492a76e3d75b0d4b42f026b41f0
+PASS  margin call  tx=a6fbd6a6fc206c829dd98a31dac17804f7975cd6c914c64c64aafca51da527df
 PASS  lender claiming during the notice  refused with error #3
 PASS  adding 10,000 shares, too few  refused with error #8
-PASS  borrower adds 40,000 shares  tx=689a2d1f535fdb9d7028a2f75b21de4379d7919aab270970c32a9429c569aa0b
+PASS  borrower adds 40,000 shares  tx=43fc540d73be69597b19752fbe3f955a7dd102fcfcf5580c9539f0c2e1e1e46f
 PASS  pledged amount = "6400000000000"
-PASS  fund price is now $1.00  tx=df411bd4b2a4905f4ea0affdf4f48d7c431313ef694eaa50be760631214e2174
+PASS  fund price is now $1.00  tx=cb7f1ede1c5d04a21311fb560dba8f481820da7022c0929628c6157db2bd22ab
 PASS  taking back 60,000 shares, too many  refused with error #8
-PASS  borrower takes back 40,000 shares  tx=803f8e4cc5b08c500a3077148c04c835ca4ee7f1a38b79ebc7bd273f432895b6
+PASS  borrower takes back 40,000 shares  tx=ef57bbfccbfb9b06be462bde0c9c0f17825804c03be88c9aa4ded91ccfab8f23
 PASS  pledged amount = "6000000000000"
 == 5. The price falls to $0.86 and nobody answers: the lender collects a day early
-PASS  fund price is now $0.86  tx=62191ea3c08f3ce9fda3274d48b100ddc2f5bf517f0cab8b290423ba0b38d1c2
-PASS  second margin call  tx=100922dfdd279cae150307c281175e554735a077d519a7b6dba8b7f8ba7edb89
-PASS  lender claims after the notice  tx=8937b37186db52430411f8fc3cc3938b9a7b92d34a1f8e9ef962aa158c762830
-shares paid 587,294.78 of 600,000 pledged, expected 587,294.78 at $0.86
+PASS  fund price is now $0.86  tx=c746d248b138c5fb204880b7b87c8f10c09a75c245c0c892ffefa11843566dff
+PASS  second margin call  tx=d2ec4089807c6daca258f132dc307dde13a997627005c4bc96b92bec3e3134da
+PASS  lender claims after the notice  tx=f0b50c67bd1d74ca1fb8d9a23026cf601f16c17f26d315301970f79e5100d72d
+shares paid 587,412.72 of 600,000 pledged, expected 587,454.39 at $0.86
 PASS  payout matches an independent calculation (within 2%)
 PASS  pledged amount = "0"
-PASS  fund price is now $1.00  tx=93f5c42e67226b29c6ca27f4791bafafea82564e377be6f60f1ad9052f302032
+PASS  fund price is now $1.00  tx=8ff4691e394663ca0faeffcaeac63460db3dc09ac3c1777a467cde9542e7dc6c
+== 6. The borrower loses the wallet: the issuer moves the shares, the loan follows
+PASS  issuer tops up  tx=90207b68f87d24d0262826125f9d1c0ff856e7b13aa87e728dcee6d17d18d3e1
+PASS  a loan offer from a bank the issuer has not approved  refused with error #14
+PASS  lender offers loan D  tx=95cc345b8e2aaf4fe1c99d2cabdc07e5cce8dd9febf9edff604f87fd2b98c489
+PASS  borrower accepts loan D  tx=d1f22399b93f350ed52e7431bec4a15256d62192c11a2ccc83e985e4050b25ab
+PASS  issuer names the new wallet  tx=b0dbd3e7caed7eae50a316c29f2839544b295872ef0d235ae0ca87d68c53df30
+PASS  issuer moves the lost wallet's shares to the new one  tx=a63bf8a87754a51d675221a7e97a15190469ced53e0609be2ae81d95483128e3
+PASS  pledged in the lost wallet = "0"
+PASS  pledged in the new wallet = "6000000000000"
+PASS  new wallet gets test dollars  tx=70ec2a464ab24ea7137d69a40d5054c87d7f932eb6b8981f254e73d6aa3951e3
+PASS  new wallet repays the loan  tx=1eaceb3db943d8b871a1b9337c59c95dea487f54ddc63471d6be9ea5c07c9f45
+PASS  pledged in the new wallet = "0"
 ALL PASSED

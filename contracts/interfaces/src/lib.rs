@@ -1,5 +1,5 @@
 #![no_std]
-//! Types and clients shared by the contracts in this workspace.
+#![doc = include_str!("../README.md")]
 use soroban_sdk::{contractclient, contracttype, Address, BytesN, Env, Symbol, Vec};
 
 /// One pledge over part of a holder's balance. The tokens stay in the holder's wallet.
@@ -38,6 +38,7 @@ pub trait Registry {
         enforceable_after: u64,
         notice: u64,
     ) -> BytesN<32>;
+    fn renew(e: Env, owner: Address, token: Address);
     fn give_notice(e: Env, lien_id: BytesN<32>) -> u64;
     fn withdraw_notice(e: Env, lien_id: BytesN<32>);
     fn release(e: Env, lien_id: BytesN<32>, amount: i128);

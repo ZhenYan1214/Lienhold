@@ -8,14 +8,17 @@ export const UNIT = 10_000_000n;
 const server = new S.rpc.Server(RPC);
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
-/** Public testnet servers drop a request now and then. Only for work that is safe to repeat. */
+/**
+ * Public testnet servers drop a request now and then, and turn some away when they are busy.
+ * Keeps trying for about 20 seconds. Only for work that is safe to repeat.
+ */
 export async function steady(work) {
   for (let i = 0; ; i++) {
     try {
       return await work();
     } catch (e) {
-      if (e instanceof Refused || i === 4) throw e;
-      await sleep(500 * 2 ** i);
+      if (e instanceof Refused || i === 8) throw e;
+      await sleep(Math.min(500 * 2 ** i, 3000));
     }
   }
 }

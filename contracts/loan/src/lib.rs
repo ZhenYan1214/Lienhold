@@ -14,6 +14,7 @@ use soroban_sdk::{
     contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error,
     token::TokenClient, xdr::ToXdr, Address, BytesN, Env, Vec,
 };
+use stellar_tokens::rwa::{identity_verification::IdentityVerifierClient, RWATokenClient};
 
 mod price;
 #[cfg(test)]
@@ -37,6 +38,8 @@ pub enum LoanError {
     StillCovered = 11,
     NoMarginCall = 12,
     TooManyPledges = 13,
+    LenderNotApproved = 14,
+    TermTooLong = 15,
 }
 
 #[contracttype]
@@ -119,6 +122,9 @@ enum Key {
 const TTL: u32 = 90 * 17_280;
 /// The first pledge plus four additions. Keeps a claim cheap enough to run.
 const MAX_PLEDGES: u32 = 5;
+/// 120 days. The allowance that settles a default lasts at least 150 days, so the lender
+/// always has a month after the due date to collect.
+const MAX_TERM: u64 = 120 * 86_400;
 
 #[contract]
 pub struct LoanContract;
@@ -162,8 +168,18 @@ impl LoanContract {
         {
             panic_with_error!(e, LoanError::InvalidTerms);
         }
+        if terms.due - e.ledger().timestamp() > MAX_TERM {
+            panic_with_error!(e, LoanError::TermTooLong);
+        }
         feed(e, &terms.cash);
         feed(e, &terms.collateral);
+        // A lender the issuer has not approved could never receive the shares. Better to
+        // learn that now than after a default.
+        let verifier = RWATokenClient::new(e, &terms.collateral).identity_verifier();
+        let verifier = IdentityVerifierClient::new(e, &verifier);
+        if !matches!(verifier.try_verify_identity(&terms.lender), Ok(Ok(()))) {
+            panic_with_error!(e, LoanError::LenderNotApproved);
+        }
         let count_key = Key::Count(terms.lender.clone());
         let count: u32 = e.storage().persistent().get(&count_key).unwrap_or(0);
         put(e, &count_key, &(count + 1));
@@ -523,10 +539,16 @@ fn take_offer(e: &Env, id: BytesN<32>) -> Terms {
 
 fn take_active(e: &Env, id: BytesN<32>) -> (Terms, Active) {
     let loan = take(e, id);
-    match loan.active.first() {
-        Some(a) => (loan.terms, a),
-        None => panic_with_error!(e, LoanError::NotAccepted),
+    let Some(a) = loan.active.first() else {
+        panic_with_error!(e, LoanError::NotAccepted);
+    };
+    let mut terms = loan.terms;
+    // If the holder lost the wallet and the issuer moved the balance to a new one, the
+    // pledges moved with it. The loan follows, so the new wallet can repay.
+    if let Some(lien) = registry(e).get_lien(&a.lien_ids.first_unchecked()) {
+        terms.borrower = lien.owner;
     }
+    (terms, a)
 }
 
 fn put<V: soroban_sdk::IntoVal<Env, soroban_sdk::Val>>(e: &Env, key: &Key, value: &V) {

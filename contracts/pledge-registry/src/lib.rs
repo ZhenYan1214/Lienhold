@@ -210,17 +210,23 @@ impl PledgeRegistry {
             early_after: None,
         };
         save(e, &Key::Lien(id.clone()), &lien);
-        if let Some(enforcer) = e.storage().instance().get::<_, Address>(&Key::Enforcer) {
-            // The holder signs this number, so it must be the same when the transaction is
-            // built and when it runs a few ledgers later. It changes only every 30 days.
-            let step = 30 * DAY;
-            let until = e.ledger().max_live_until_ledger() / step * step;
-            TokenClient::new(e, &token).approve(&owner, &enforcer, &(total + amount), &until);
-        }
+        allow_enforcer(e, &token, &owner, total + amount);
         let lien_id = id.clone();
         Pledged { token, owner, secured_party, agent, lien_id, amount, enforceable_after, notice }
             .publish(e);
         id
+    }
+
+    /// Signs the enforcer's allowance again for everything `owner` has pledged. Needed when
+    /// a pledge outlives the allowance (it lasts at least five months), or after a wallet
+    /// recovery, which moves the pledges but not the allowance. Signed by the owner.
+    pub fn renew(e: &Env, owner: Address, token: Address) {
+        owner.require_auth();
+        let total = total(e, &token, &owner);
+        if total == 0 {
+            panic_with_error!(e, PledgeError::NothingToEnforce);
+        }
+        allow_enforcer(e, &token, &owner, total);
     }
 
     /// Starts the notice the owner agreed to. Once it has run out, the pledge can be
@@ -397,6 +403,17 @@ impl ComplianceModule for PledgeRegistry {
 fn save<V: soroban_sdk::IntoVal<Env, soroban_sdk::Val>>(e: &Env, key: &Key, value: &V) {
     e.storage().persistent().set(key, value);
     e.storage().persistent().extend_ttl(key, TTL_THRESHOLD, TTL_EXTEND);
+}
+
+/// Lets the enforcer spend what `owner` has pledged, for as long as the network allows.
+fn allow_enforcer(e: &Env, token: &Address, owner: &Address, pledged: i128) {
+    if let Some(enforcer) = e.storage().instance().get::<_, Address>(&Key::Enforcer) {
+        // The holder signs this number, so it must be the same when the transaction is
+        // built and when it runs a few ledgers later. It changes only every 30 days.
+        let step = 30 * DAY;
+        let until = e.ledger().max_live_until_ledger() / step * step;
+        TokenClient::new(e, token).approve(owner, &enforcer, &pledged, &until);
+    }
 }
 
 fn load(e: &Env, id: &BytesN<32>) -> Lien {

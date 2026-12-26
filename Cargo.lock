@@ -522,9 +522,7 @@ name = "demo-cash"
 version = "0.1.0"
 dependencies = [
  "soroban-sdk",
- "stellar-access",
  "stellar-contract-utils",
- "stellar-macros",
  "stellar-tokens",
 ]
 
@@ -544,9 +542,7 @@ name = "demo-identity"
 version = "0.1.0"
 dependencies = [
  "soroban-sdk",
- "stellar-access",
  "stellar-contract-utils",
- "stellar-macros",
  "stellar-tokens",
 ]
 
@@ -556,10 +552,6 @@ version = "0.1.0"
 dependencies = [
  "interfaces",
  "soroban-sdk",
- "stellar-access",
- "stellar-contract-utils",
- "stellar-macros",
- "stellar-tokens",
 ]
 
 [[package]]
@@ -571,9 +563,7 @@ dependencies = [
  "demo-token",
  "interfaces",
  "soroban-sdk",
- "stellar-access",
  "stellar-contract-utils",
- "stellar-macros",
  "stellar-tokens",
 ]
 
@@ -747,9 +737,7 @@ version = "0.1.0"
 dependencies = [
  "interfaces",
  "soroban-sdk",
- "stellar-access",
  "stellar-contract-utils",
- "stellar-macros",
  "stellar-tokens",
 ]
 
@@ -1040,10 +1028,6 @@ name = "interfaces"
 version = "0.1.0"
 dependencies = [
  "soroban-sdk",
- "stellar-access",
- "stellar-contract-utils",
- "stellar-macros",
- "stellar-tokens",
 ]
 
 [[package]]
@@ -1224,9 +1208,7 @@ dependencies = [
  "interfaces",
  "pledge-registry",
  "soroban-sdk",
- "stellar-access",
  "stellar-contract-utils",
- "stellar-macros",
  "stellar-tokens",
 ]
 

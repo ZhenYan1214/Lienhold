@@ -26,6 +26,10 @@ data = {
         "back": tx("borrower takes back 40,000 shares"),
         "claim": tx("lender claims after the notice"),
     },
+    "lost": {
+        "move": tx("issuer moves the lost wallet's shares to the new one"),
+        "repay": tx("new wallet repays the loan"),
+    },
     "wizard": {
         "pledge": after("Borrower pledges 600,000"),
         "free": after("Free shares still move"),

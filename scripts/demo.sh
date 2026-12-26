@@ -97,4 +97,18 @@ if python3 -c "import sys; p,x=int('$PAID'),int('$USD'); w=5002500000000*x*1.01/
 then say "PASS  payout matches an independent calculation (within 2%)"; else say "FAIL  payout"; FAIL=1; fi
 want "pledged amount" '"0"' "$REG" pledged --token "$TOKEN" --owner "$BORROWER"
 nav 1 00
+say "== 6. The borrower loses the wallet: the issuer moves the shares, the loan follows"
+top_up
+STRANGER=$(stellar keys address pledge-stranger 2>/dev/null) || { stellar keys generate pledge-stranger --fund >/dev/null 2>&1; STRANGER=$(stellar keys address pledge-stranger); }
+refused "a loan offer from a bank the issuer has not approved" 14 stranger "$LOAN" offer --terms "$(LENDER=$STRANGER terms 6000000000000 $DAY)"
+ok "lender offers loan D" lender "$LOAN" offer --terms "$(terms 6000000000000 $DAY)"; D=$RET
+ok "borrower accepts loan D" borrower "$LOAN" accept --id "$D"
+P0=$(view "$REG" pledged --token "$TOKEN" --owner "$OTHER" | tr -d '"')
+ok "issuer names the new wallet" issuer "$IDENT" set_recovery --old "$BORROWER" --new "$OTHER"
+ok "issuer moves the lost wallet's shares to the new one" issuer "$TOKEN" recover_balance --old_account "$BORROWER" --new_account "$OTHER" --operator "$ISSUER"
+want "pledged in the lost wallet" '"0"' "$REG" pledged --token "$TOKEN" --owner "$BORROWER"
+want "pledged in the new wallet" "\"$((P0+6000000000000))\"" "$REG" pledged --token "$TOKEN" --owner "$OTHER"
+ok "new wallet gets test dollars" other "$CASH" faucet --account "$OTHER" --amount 5002500000000
+ok "new wallet repays the loan" other "$LOAN" repay --id "$D"
+want "pledged in the new wallet" "\"$P0\"" "$REG" pledged --token "$TOKEN" --owner "$OTHER"
 [ $FAIL = 0 ] && say "ALL PASSED" || { say "SOMETHING FAILED"; exit 1; }

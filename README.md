@@ -14,6 +14,21 @@ pledge is for and **how much** is pledged. The pledged part cannot move. The res
 
 Testnet prototype, not audited. The fund, its price and the dollars are test assets.
 
+## How to run
+
+```sh
+python3 -m http.server 4173 --directory web     # then open http://localhost:4173
+```
+
+That is the whole demo. No wallet, no keys, no environment variables, no build step. It is
+the same page as the [live one](https://zhenyan1214.github.io/Lienhold/) and it uses the
+contracts on testnet. (On Windows the command is `python`.)
+
+```sh
+cargo test                  # every rule, about 2 minutes the first time
+python3 scripts/verify.py   # is the code on testnet this code? needs only Python
+```
+
 ## Check it yourself
 
 1. **[Open the demo](https://zhenyan1214.github.io/Lienhold/)** and press *Try the live
@@ -26,11 +41,11 @@ Testnet prototype, not audited. The fund, its price and the dollars are test ass
    a token made by OpenZeppelin's [RWA Wizard](https://github.com/OpenZeppelin/rwa-wizard),
    with its code unchanged. [`testnet-run.txt`](deployments/testnet-run.txt) is the full
    loan story. Both list transaction hashes.
-4. **Check the code and the logs:** `python scripts/verify.py`. No keys, nothing to
+4. **Check the code and the logs:** `python3 scripts/verify.py`. No keys, nothing to
    install. It compares the code each testnet contract runs with this repository's build,
    and looks up every transaction in the logs. CI rebuilds that code on every push and
    fails if one byte differs.
-5. **Run the tests:** `cargo test` (58 tests; 8 of them play 25 random games each). They
+5. **Run the tests:** `cargo test` (63 tests; 8 of them play 25 random games each). They
    also pass, with no change to our code, on OpenZeppelin's next version (v0.9.0-rc.1).
 
 ## The problem
@@ -96,8 +111,15 @@ holder signs a pledge ──► pledge-registry ◄── token asks before ever
 | Shares stay in the wallet the holder already uses | No | No | Yes | Yes |
 | Anyone can see which lender it is for | Vault's own books | Account's own rules | No | Yes |
 | Several lenders on one wallet | Vault's own rules | Usually one | One mixed number | Yes, oldest is paid first |
-| Lender can collect without the issuer | Yes | Yes | No | Yes |
+| Lender can collect without the issuer | Yes | Yes | No | Yes, unless the holder [revokes](#limits). The shares then stay locked |
 | Issuer must approve | Every vault | Every account | Every freeze | The module, once |
+
+### What is new here
+
+OpenZeppelin's library has compliance modules for limits, countries and lock-up periods,
+but none that records a pledge. Other projects on Stellar lend against fund shares by
+moving them into a contract, or by freezing them without a record of the lender. Lienhold
+is the missing record. It is not another lending market: any lending app can use it.
 
 ### Who uses it
 
@@ -118,6 +140,7 @@ holder signs a pledge ──► pledge-registry ◄── token asks before ever
 | `demo-token`, `demo-compliance` | Adapted from OpenZeppelin stellar-contracts v0.8.0 |
 | `demo-cash`, `demo-oracle`, `demo-identity`, `demo-playground` | Stand-ins for dollars, the fund's price, identity checks and the issuer, so a visitor can play every role. Never use them in production |
 
+**[Build on it](contracts/interfaces/README.md):** a working lender desk in about 25 lines.
 Any lending app can use the registry. A pledge names a **secured party** (the bank) and
 an **agent** (who may release or enforce: the bank itself, or a contract such as `loan`).
 
@@ -141,6 +164,11 @@ an **agent** (who may release or enforce: the bank itself, or a contract such as
 - On default the lender gets the debt plus 1% in shares. A bad price stops a claim; after
   3 days without a good one, the price from the loan's start is used.
 - A lender who cannot receive cash cannot block repayment. The cash waits for it.
+- A bank the issuer has not approved cannot offer a loan. It could never receive the
+  shares, and would learn that only after a default.
+- If the borrower loses the wallet and the issuer moves the shares to a new one, the
+  pledges and the loan follow. The new wallet can repay.
+- A loan runs at most 120 days, so it always ends before the allowance that settles it.
 
 ## Limits
 
@@ -148,7 +176,13 @@ an **agent** (who may release or enforce: the bank itself, or a contract such as
   seizure of pledged shares emits an `Impaired` event.
 - **A holder can revoke the enforcer's allowance.** The shares then stay locked, but the
   lender can collect only if the issuer also gave the enforcer its forced-transfer role.
-  The allowance also ends after five to six months and does not follow a wallet recovery.
+  The allowance also ends after five to six months and does not follow a wallet recovery;
+  the holder can sign it again with `renew`.
+- **Other rules of the token still apply.** If the issuer later removes the lender's
+  approval, or another module refuses the transfer, the lender cannot collect until that
+  is solved.
+- **Pledges are public.** Lenders need to see who is ahead of them, but so can everyone else:
+  the holder, the lender and the amount are open on the ledger.
 - **SEP-57 tokens only.** The standard is a draft, and many assets on Stellar today are
   classic assets, which cannot call a module.
 - **A margin call takes time.** If the price crashes during the notice, or the borrower
@@ -165,17 +199,17 @@ an **agent** (who may release or enforce: the bank itself, or a contract such as
 - Ask one issuer and one lender to review the rules before anything else is built.
 - An audit.
 
-## Run it yourself
+## Deploy your own copy
+
+You need Rust and the Stellar CLI. The scripts make throwaway testnet keys.
 
 ```sh
-cargo test
-./scripts/deploy.sh    # throwaway testnet keys in the Stellar CLI keystore; writes web/config.js
+./scripts/deploy.sh    # contracts, and the page's settings in web/config.js
 ./scripts/setup.sh     # what the issuer does once
-./scripts/demo.sh      # borrow, repay, default and margin calls on testnet
+./scripts/demo.sh      # borrow, repay, default, margin calls and a lost wallet
 ./scripts/limits.sh    # what the heaviest calls cost, next to the network's limits
-python -m http.server 4173 --bind 127.0.0.1 --directory web   # the page, at localhost:4173
-./scripts/sample.sh    # leaves two open pledges for the web page's wallet check
-python scripts/proof.py  # refreshes the proof page from the run logs
+./scripts/sample.sh    # leaves two open pledges for the page's wallet check
+python3 scripts/proof.py  # refreshes the proof page from the run logs
 ```
 
 To repeat the wizard proof, generate a project with `@openzeppelin/rwa-wizard-cli`, run
