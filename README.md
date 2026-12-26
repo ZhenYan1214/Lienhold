@@ -71,7 +71,7 @@ Lienhold adds it.
 **Why now**
 
 - The Stellar Development Foundation's plan for 2027 is
-  [putting assets to work](https://stellar.org/blog/foundation-news/stellar-2026-year-in-review).
+  ["putting these assets to work"](https://stellar.org/blog/foundation-news/stellar-2026-year-in-review).
   Its first example is a tokenized fund share posted as collateral, and it says someone
   still has to build those applications.
 - The need shows up after hours. Spiko said more than 40% of its instant redemptions happen

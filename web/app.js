@@ -123,6 +123,8 @@ function reason(e) {
     [C.TOKEN]: { 100: "balance", 300: "balance", 303: s.snap?.frozen > 0n ? "frozenShares" : "balance" },
     [C.CASH]: { 100: "cash" },
   }[e.from]?.[e.code];
+  // Before the due date a bank may only collect once a margin call went unanswered.
+  if (key === "notDue" && BANKS.some((b) => s.snap && callLeft(b) !== null)) return ["callOpen"];
   return key ? [key] : ["other", e.code];
 }
 
@@ -161,7 +163,10 @@ async function act(name, args, work) {
   if (name === "start") swap(() => { opening(-1); render(); scrollTo({ top: 0, behavior: "instant" }); });
   else render();
   // On a small screen the answer can sit above what was pressed.
-  document.querySelector(".latest")?.scrollIntoView({ block: "nearest" });
+  const said = document.querySelector(".latest");
+  said?.scrollIntoView({ block: "nearest" });
+  // The pressed button is often gone by now. Focus the answer, so a keyboard or a screen reader goes on from there.
+  if (document.activeElement === document.body) said?.focus({ preventScroll: true });
   if (s.latest?.why?.[0] === "pledged") shake();
   if (!keys) return;
   // The wallet check below follows along, unless the visitor is looking at another wallet.
@@ -406,11 +411,12 @@ function squares(v) {
 
 function drawCert(node, v, head) {
   const x = t(), id = node.id;
-  if (!node.firstChild) {
-    node.append(rosette(), el("header", {}, el("div", {}, el("h2", {}, x.fund), el("span", { className: "who" })), el("span", { className: "price" })),
+  if (!node.querySelector(".sheet")) {
+    node.append(el("header", {}, el("div", {}, el("h2", {}, x.fund), el("span", { className: "who" })), el("span", { className: "price" })),
       el("div", { className: "sums" }, el("p", { className: "total" }), el("p", { className: "cash" })),
       el("div", { className: "sheet", role: "img" }, ...Array.from({ length: 100 }, (_, i) => el("i", { style: `--i:${i}` }))), el("dl"));
   }
+  if (!node.querySelector(".rosette")) node.prepend(rosette());
   node.querySelector(".who").textContent = head;
   const tag = node.querySelector(".price");
   tag.hidden = !v.price;
@@ -534,6 +540,8 @@ function next() {
   if (mute) return ["early", mute];
   if (called) return ["answer", "borrower"];
   if (weak) return ["call", weak];
+  const thin = open.find((b) => !activeOf(b) && ratioOf(loanOf(b).terms.repay_amount, loanOf(b).terms.collateral_amount) > START);
+  if (thin) return ["thin", thin];
   if (open.some((b) => !activeOf(b) && !overdue(b))) return ["accept", "borrower"];
   if (!open.length) return s.log.some((e) => e.ev === "accept") ? ["free", null] : ["offer", "A"];
   if (!s.log.some((e) => e.no === "send")) return ["try", "borrower"];
@@ -547,7 +555,7 @@ function drawGuide(todo) {
   const x = t(), did = (ev, who) => s.log.some((e) => e.ev === ev && (!who || e.args.includes(who)));
   const done = [did("offer"), did("accept"), s.log.some((e) => e.no === "send"), did("accept", "@B"), did("price"), did("repay") || did("claim")];
   const pendingB = loanOf("B") && !activeOf("B");
-  const now = { offer: 0, accept: pendingB ? 3 : 1, try: 2, second: 3, fall: 4, call: 4, answer: 4, early: 5, settle: 5, claim: 5 }[todo?.[0]] ?? -1;
+  const now = { offer: 0, accept: pendingB ? 3 : 1, thin: pendingB ? 3 : 1, try: 2, second: 3, fall: 4, call: 4, answer: 4, early: 5, settle: 5, claim: 5 }[todo?.[0]] ?? -1;
   const box = $("guide");
   if (!box.firstChild) box.append(el("ol", {}, ...x.guide.map((name) => el("li", {}, el("i"), el("span", {}, name)))), el("div", { className: "tip", "aria-live": "polite" }));
   [...box.querySelectorAll("li")].forEach((n, i) => {
@@ -559,7 +567,7 @@ function drawGuide(todo) {
   const key = `${words}${s.tab}`;
   if (tip.dataset.key === key) return void tip.querySelectorAll("button").forEach((b) => (b.disabled = !!s.busy));
   tip.dataset.key = key;
-  tip.replaceChildren(p(words), ...(who && who !== s.tab ? [el("button", { type: "button", className: "btn small gold", id: "do-next", disabled: !!s.busy, onclick: () => go(who) }, x.next.go(x.roles[who]), icon("go"))] : []));
+  tip.replaceChildren(p(words), ...(who && who !== s.tab ? [el("button", { type: "button", className: "btn small gold", id: "do-next", disabled: !!s.busy, onclick: () => go(who, true) }, x.next.go(x.roles[who]), icon("go"))] : []));
 }
 
 function callBlock(b) {
@@ -601,11 +609,12 @@ function bankPanel(b) {
     const room = free();
     if (room < UNIT) return [block(x.lendT, p(x.noFree, "soft"))];
     if (!f.pledge) {
-      const want = min((b === "A" ? 60n : 25n) * LOT, room);
-      f.pledge = fmt(want - (want % UNIT));
+      const round = (v) => v - (v % (v > 1000n * UNIT ? 1000n * UNIT : UNIT));
+      const want = round(min((b === "A" ? 60n : 25n) * LOT, room));
+      f.pledge = fmt(want);
       const cash = b === "A" && want === 60n * LOT ? 500_000n * UNIT : BigInt(Math.floor((Number(want) * 0.8 * Math.min(1, sharePrice() ?? 1)) / 1e7)) * UNIT;
       const safe = ltv(cash, want) <= START ? cash : (cash * 8n) / 10n;
-      f.cash = fmt(max(safe, UNIT));
+      f.cash = fmt(max(round(safe), UNIT));
     }
     const bar = meter(`offer ${b}`, START);
     const go_ = button(`offer ${b}`, "", () => { const c = amount(`cash-${b}`), a = c && amount(`pledge-${b}`); if (a && c) offer(b, a, c); });
@@ -622,10 +631,13 @@ function bankPanel(b) {
   if (!activeOf(b)) return [block(overdue(b) ? null : x.waitT, overdue(b) ? p(x.expired, "soft") : null, button(`cancel ${b}`, x.cancel, () => cancel(b), true))];
   const need = sharesFor(activeOf(b).debt), held = heldFor(b);
   const got = need && min(need, held);
+  // A freeze by the issuer, then older pledges, come before this one.
+  const older = s.snap.liens.slice(0, s.snap.liens.findIndex((l) => l.secured_party === keys[b].publicKey())).reduce((a, l) => a + l.amount, 0n);
+  const within = max(s.snap.shares - s.snap.frozen - older, 0n);
   const ready = overdue(b) || unanswered(b), weak = callLeft(b) === null && !overdue(b) && ratio(b) > CALL;
   return [weak ? block(x.weakT, p(x.weakP(pct(ratio(b)), pct(CALL)), "soft"), button(`call ${b}`, x.call, () => callMargin(b))) : null,
     block(overdue(b) ? x.overdueT : callLeft(b) !== null ? x.calledT : x.claimT, el("p", { className: "big" }, usd(activeOf(b).debt), " ", el("span", { className: "count", "data-bank": b }, dueText(b))),
-    button(`claim ${b}`, x.claim, () => claim(b), !ready), got ? p(x.claimP(fmt(got), fmt(held - got)), "fine") : null)];
+    button(`claim ${b}`, x.claim, () => claim(b), !ready), got ? p(got > within ? x.claimIce(fmt(within)) : x.claimP(fmt(got), fmt(held - got)), "fine") : null)];
 }
 
 function issuerPanel() {
@@ -670,7 +682,7 @@ function drawPanel() {
   const role = $("role"), view = `${s.tab} ${s.latest?.at ?? ""}`;
   const body = s.tab === "borrower" ? borrowerPanel() : s.tab === "issuer" ? issuerPanel() : bankPanel(s.tab);
   role.setAttribute("aria-labelledby", `tab-${s.tab}`);
-  role.replaceChildren(...[s.latest ? el("div", { className: "latest" }, entry(s.latest, "div")) : null, ...body].filter(Boolean));
+  role.replaceChildren(...[s.latest ? el("div", { className: "latest", tabIndex: -1 }, entry(s.latest, "div")) : null, ...body].filter(Boolean));
   // Only a new view slides in. A redraw of the same one stays still.
   role.classList.toggle("in", view !== lastView);
   lastView = view;
