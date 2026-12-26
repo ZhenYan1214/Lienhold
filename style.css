@@ -23,7 +23,7 @@ a { color: inherit; text-underline-offset: 3px; }
 .top .wrap { display: flex; align-items: center; gap: 1.5rem; min-height: 68px; }
 .top { border-bottom: 1px solid var(--line); background: var(--paper); }
 .brand { display: inline-flex; align-items: center; gap: .55rem; font-weight: 700; font-size: 1.2rem; letter-spacing: -.02em; text-decoration: none; min-height: 44px; }
-.brand svg { width: 1.35rem; } .brand path { fill: none; stroke: currentColor; stroke-width: 2.4; } .brand rect { fill: var(--A); }
+.brand svg { width: 1.35rem; } .brand path { fill: currentColor; } .brand .tag { fill: var(--A); }
 .net { font-size: .9rem; color: var(--soft); margin-right: auto; }
 .plain { background: none; border: 0; padding: 0; min-height: 44px; font: inherit; font-weight: 500; color: inherit; text-decoration: none; cursor: pointer; display: inline-flex; align-items: center; }
 .plain:hover { text-decoration: underline; } .plain:disabled { opacity: .5; cursor: default; }
