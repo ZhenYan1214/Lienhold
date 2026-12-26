@@ -7,7 +7,7 @@ OpenZeppelin's RWA token (SEP-57) as a compliance module. It records **which len
 pledge is for and **how much** is pledged. The pledged part cannot move. The rest can.
 
 **[Try the live demo](https://zhenyan1214.github.io/Lienhold/)** (no wallet, about two minutes) ·
-**[Watch it](https://zhenyan1214.github.io/Lienhold/demo.mp4)** (84 seconds, no sound, network waits sped up) ·
+**[Watch it](https://zhenyan1214.github.io/Lienhold/demo.mp4)** (2 minutes, narrated, [credits](docs/video-credits.md)) ·
 **[See the proof](https://zhenyan1214.github.io/Lienhold/proof.html)** (read from testnet as you open it)
 
 ![One wallet, 1,000,000 shares: 600,000 pledged to Bank A, 250,000 to Bank B, 150,000 free. The fund price fell to $0.91, so Bank A can make a margin call](docs/demo.jpg)
