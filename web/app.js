@@ -1,4 +1,4 @@
-import { C, UNIT, Refused, read, send, sendAnyway, newKey, loadKey, fund, snapshot, useDesk, wallet, isProtected, validAddress, toHex, fromHex } from "./chain.js";
+import { C, UNIT, Refused, read, send, sendAnyway, newKey, loadKey, fund, snapshot, useDesk, wallet, isProtected, validAddress, toHex, fromHex, progress, warm } from "./chain.js";
 import { T } from "./text.js";
 
 const $ = (id) => document.getElementById(id);
@@ -13,21 +13,19 @@ const START = 0.85, CALL = 0.9;
 // ---- state ----
 const saved = JSON.parse(sessionStorage.getItem(STORE) ?? "null");
 const s = {
-  lang: localStorage.getItem("lienhold-lang") ?? (navigator.language.startsWith("zh") ? "zh" : "en"),
   tab: saved?.tab ?? "A",
   secrets: saved?.secrets ?? null,
   loans: saved?.loans ?? { A: null, B: null },
   desk: saved?.desk ?? null, // this visitor's own loan contract and fund price
   log: saved?.log ?? [],
-  form: { A: { due: "120" }, B: { due: "120" }, send: "", freeze: "100,000", price: "0.91" },
+  form: { A: { due: "86400" }, B: { due: "86400" }, send: "", freeze: "100,000", price: "0.91" },
   snap: null,
   busy: null,
   latest: null,
-  look: null,
 };
 let keys = s.secrets && Object.fromEntries(Object.entries(s.secrets).map(([who, k]) => [who, loadKey(k)]));
 if (s.desk) useDesk(s.desk);
-const t = () => T[s.lang];
+const t = () => T;
 const save = () =>
   sessionStorage.setItem(STORE, JSON.stringify({ tab: s.tab, secrets: s.secrets, loans: s.loans, desk: s.desk, log: s.log }));
 
@@ -49,7 +47,7 @@ const short = (a) => `${a.slice(0, 4)}…${a.slice(-4)}`;
 const min = (a, b) => (a < b ? a : b);
 const max = (a, b) => (a > b ? a : b);
 const time = (sec) =>
-  new Date(Number(sec) * 1000).toLocaleString(s.lang === "zh" ? "zh-TW" : "en-GB", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  new Date(Number(sec) * 1000).toLocaleString("en-GB", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const nowSec = () => Math.floor(Date.now() / 1000);
 /** "12,000.5" -> 120005000000n, or null if it is not a positive amount. */
 function units(text = "") {
@@ -135,6 +133,7 @@ async function refresh() {
   for (const b of BANKS) if (s.loans[b] && !loanOf(b)) s.loans[b] = null;
 }
 function note(item) {
+  item.at = Date.now();
   s.log.unshift(item);
   s.latest = item;
   save();
@@ -159,24 +158,27 @@ async function act(name, args, work) {
   }
   s.busy = null;
   save();
-  render();
+  if (name === "start") swap(() => { opening(-1); render(); scrollTo({ top: 0, behavior: "instant" }); });
+  else render();
+  // On a small screen the answer can sit above what was pressed.
+  document.querySelector(".latest")?.scrollIntoView({ block: "nearest" });
   if (s.latest?.why?.[0] === "pledged") shake();
   if (!keys) return;
   // The wallet check below follows along, unless the visitor is looking at another wallet.
   const mine = keys.borrower.publicKey();
-  if (s.latest?.ev === "ready") {
-    $("lookAddr").value = mine;
-    scrollTo(0, 0);
-  }
+  if (s.latest?.ev === "ready") $("lookAddr").value = mine;
   if ($("lookAddr").value === mine) look(mine, true);
 }
-// Bank names in the log follow the language switch, so they are stored as "@A".
+// Bank names in the log are stored as "@A".
 const at = (b) => `@${b}`;
 
 const start = () =>
   act("start", [], async () => {
+    opening(0);
     const k = { borrower: newKey(), A: newKey(), B: newKey(), issuer: newKey() };
+    opening(1);
     await Promise.all(Object.values(k).map(fund));
+    opening(2);
     const [desk] = await Promise.all([
       send(k.issuer, C.PLAY, "open_desk", { account: k.issuer.publicKey() }),
       ...["borrower", "A", "B"].map((r) => send(k[r], C.PLAY, "join", { account: k[r].publicKey(), borrower: r === "borrower" })),
@@ -335,11 +337,43 @@ const liensOf = (b) => s.snap?.liens.filter((l) => l.secured_party === keys[b].p
 const heldFor = (b) => liensOf(b).reduce((a, l) => a + l.amount, 0n);
 const dollars = (v) => `$${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`;
 
+// ---- numbers that move from the old value to the new one ----
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+const shown = new Map();
+/** A number that counts to its new value. `key` ties it to what the page showed before. */
+function roll(key, value, f = fmt) {
+  const node = el("span", { className: "num" }), to = Number(value), from = shown.get(key) ?? to;
+  const put = (v) => { shown.set(key, v); node.textContent = f(BigInt(Math.round(v))); };
+  if (still.matches || from === to || document.hidden) { put(to); return node; }
+  put(from);
+  let begun;
+  const step = (now) => {
+    begun ??= now;
+    const k = Math.min(1, (now - begun) / 700);
+    if (!node.isConnected && k > 0) return;
+    put(k === 1 ? to : from + (to - from) * (1 - (1 - k) ** 4));
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+  return node;
+}
+const SVG = "http://www.w3.org/2000/svg";
+const ICONS = { ok: "M3.5 8.500l3 3 6-7", no: "M4.5 4.500l7 7M11.5 4.500l-7 7", out: "M6 4h6v6M12 4l-8 8", go: "M3.5 8h9M8.5 4l4 4-4 4", pause: "M6 4v8M10 4v8", play: "M5.5 3.800v8.400L12 8z", dot: "M8 8h.01", price: "M2.5 5l4 4 2.5-2.5 4.5 4.500M13.5 7.500V11H10" };
+function icon(name) {
+  const svg = document.createElementNS(SVG, "svg"), path = document.createElementNS(SVG, "path");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("class", `icon ${name}`);
+  path.setAttribute("d", ICONS[name]);
+  svg.append(path);
+  return svg;
+}
+const txLink = (hash) => el("a", { className: "tx", href: `${EXPLORER}/tx/${hash}`, target: "_blank", rel: "noopener" }, t().viewTx, icon("out"));
+
 // ---- the certificate ----
 /** Fine line engraving like on a paper share certificate. */
 function rosette() {
-  const NS = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(NS, "svg");
+  const svg = document.createElementNS(SVG, "svg");
   svg.setAttribute("viewBox", "-100 -100 200 200");
   svg.setAttribute("aria-hidden", "true");
   svg.setAttribute("class", "rosette");
@@ -352,7 +386,7 @@ function rosette() {
       const r = mid + swing * Math.sin(waves * a + (k * 2 * Math.PI) / lines);
       d += `${i ? "L" : "M"}${(r * Math.cos(a)).toFixed(2)} ${(r * Math.sin(a)).toFixed(2)}`;
     }
-    const path = document.createElementNS(NS, "path");
+    const path = document.createElementNS(SVG, "path");
     path.setAttribute("d", `${d}Z`);
     svg.append(path);
   }
@@ -371,31 +405,33 @@ function squares(v) {
 }
 
 function drawCert(node, v, head) {
-  const x = t();
+  const x = t(), id = node.id;
   if (!node.firstChild) {
-    node.append(rosette(), el("header", {}, el("h2"), el("span", { className: "who" })), el("p", { className: "total" }),
+    node.append(rosette(), el("header", {}, el("div", {}, el("h2", {}, x.fund), el("span", { className: "who" })), el("span", { className: "price" })),
+      el("div", { className: "sums" }, el("p", { className: "total" }), el("p", { className: "cash" })),
       el("div", { className: "sheet", role: "img" }, ...Array.from({ length: 100 }, (_, i) => el("i", { style: `--i:${i}` }))), el("dl"));
   }
-  node.querySelector("h2").textContent = x.fund;
   node.querySelector(".who").textContent = head;
-  node.querySelector(".total").replaceChildren(el("strong", {}, fmt(v.shares)), ` ${v.price ? x.sharesAt(dollars(v.price)) : x.sharesWord}`);
+  const tag = node.querySelector(".price");
+  tag.hidden = !v.price;
+  if (v.price) tag.replaceChildren(dollars(v.price), ` ${x.perShare}`);
+  tag.classList.toggle("down", !!v.price && v.price < 0.995);
+  node.querySelector(".total").replaceChildren(el("strong", {}, roll(`${id} total`, v.shares)), ` ${x.sharesWord}`);
+  node.querySelector(".cash").replaceChildren(...(v.cash == null ? [] : [el("strong", {}, roll(`${id} cash`, v.cash, usd)), ` ${x.cashWord}`]));
   const kinds = squares(v);
   const sheet = node.querySelector(".sheet");
-  [...sheet.children].forEach((c, i) => {
-    c.className = kinds[i];
-    c.textContent = x.mark[kinds[i][0]] ?? "";
-  });
+  [...sheet.children].forEach((c, i) => { if (c.className !== kinds[i]) c.className = kinds[i]; });
   const pledged = v.pledges.reduce((a, [, n]) => a + n, 0n);
   const gone = max(FULL - v.shares, 0n);
   const sum = (b) => v.pledges.reduce((a, [k, n]) => (k === b ? a + n : a), 0n);
   const rows = [...BANKS.map((b) => [b, x[b], sum(b)]), ["free", x.free, max(v.shares - v.frozen - pledged, 0n)], ["ice", x.frozen, v.frozen], ["gone", x.sent, gone]]
     .filter(([k, , n]) => n > 0n || k === "free");
   sheet.setAttribute("aria-label", rows.map(([, name, n]) => `${name} ${fmt(n)}`).join(", "));
-  node.querySelector("dl").replaceChildren(...rows.map(([k, name, n]) => el("div", {}, el("dt", {}, el("i", { className: k }), name), el("dd", {}, fmt(n)))));
+  node.querySelector("dl").replaceChildren(...rows.map(([k, name, n]) => el("div", {}, el("dt", {}, el("i", { className: k }), name), el("dd", {}, roll(`${id} ${k}`, n)))));
 }
 
-function shake() {
-  const sheet = $("cert").querySelector(".sheet");
+function shake(node = $("cert")) {
+  const sheet = node.querySelector(".sheet");
   sheet.classList.remove("hold");
   void sheet.offsetWidth;
   sheet.classList.add("hold");
@@ -405,31 +441,46 @@ function drawWallet() {
   const x = t();
   document.body.classList.toggle("intro", !keys);
   $("app").hidden = !keys;
-  drawCert($("heroCert"), { shares: FULL, frozen: 0n, pledges: [["A", 60n * LOT], ["B", 25n * LOT]] }, x.example);
   if (!keys) return;
   const v = s.snap ?? { shares: 0n, frozen: 0n, pledged: 0n };
   // Oldest first, as the registry lists them: that is the order lenders are paid in.
   const pledges = (s.snap?.liens ?? []).map((l) => [BANKS.find((b) => keys[b].publicKey() === l.secured_party), l.amount]);
-  drawCert($("cert"), { ...v, pledges, price: sharePrice() }, `${x.you} ${short(keys.borrower.publicKey())}${s.snap ? `, ${x.cash(usd(v.cash))}` : ""}`);
+  $("cert").classList.toggle("wait", !s.snap);
+  drawCert($("cert"), { ...v, pledges, price: sharePrice() }, `${x.you} ${short(keys.borrower.publicKey())}`);
   $("banks").replaceChildren(...(s.snap ? BANKS.map(bankCard) : []));
   $("tokenKnows").textContent = s.snap ? x.tokenKnows(fmt(v.frozen)) : "";
 }
 
 const pct = (r) => `${+(r * 100).toFixed(1)}%`;
 /** How much of the shares' value a debt uses. The mark is the limit that applies. */
-function meter(r, limit) {
-  const bar = el("div", { className: `meter${r > limit ? " bad" : ""}`, style: `--at:${limit * 100}%`, "aria-hidden": "true" }, el("i"));
-  bar.firstChild.style.width = `${Math.min(100, r * 100)}%`;
-  return bar;
+function meter(key, limit) {
+  const bar = el("div", { className: "meter", style: `--at:${limit * 100}%`, "aria-hidden": "true" }, el("i"));
+  const value = el("b"), node = el("div", { className: "ltv" }, el("span", {}, t().ltvWord, value), bar, el("small", {}, t().limit(pct(limit))));
+  const width = (r) => (bar.firstChild.style.width = `${Math.min(100, (r ?? 0) * 100)}%`);
+  node.set = (r, slide) => {
+    value.textContent = r ? pct(r) : "–";
+    node.classList.toggle("bad", r > limit);
+    // A redrawn meter starts where the old one stood, so it slides instead of jumping.
+    if (slide && !document.hidden) {
+      width(shown.get(key));
+      requestAnimationFrame(() => requestAnimationFrame(() => width(r)));
+    } else width(r);
+    shown.set(key, r ?? 0);
+    return node;
+  };
+  return node;
 }
 
 function bankCard(b) {
   const x = t(), a = activeOf(b), bank = s.snap[b], held = heldFor(b), r = ratio(b);
-  const state = held
-    ? [el("strong", {}, x.shares(fmt(held))), el("span", {}, `${x.owes(usd(a?.debt ?? 0n))}, `, el("span", { className: "count", "data-bank": b }, a ? dueText(b) : "")),
-      r ? meter(r, CALL) : null, r ? el("span", {}, x.worth(pct(r))) : null]
-    : [el("strong", { className: "dim" }, loanOf(b) ? x.offered : x.noClaim), el("span", {}, bank.shares > 0n ? x.holds(fmt(bank.shares)) : x.cash(usd(bank.cash)))];
-  return el("section", { className: `bank ${b}${held ? " on" : ""}` }, el("h3", {}, el("i", { className: b }, x.mark[b]), x[b]), ...state);
+  const status = a ? (overdue(b) ? "late" : callLeft(b) !== null ? "call" : "on") : loanOf(b) ? "offer" : bank.shares > 0n ? "owner" : "none";
+  const body = held
+    ? [el("p", { className: "sum" }, el("strong", {}, roll(`${b} held`, held)), ` ${x.sharesWord}`),
+      el("p", {}, `${x.owes(usd(a?.debt ?? 0n))}, `, el("span", { className: "count", "data-bank": b }, a ? dueText(b) : "")),
+      r ? meter(`${b} ltv`, CALL).set(r, true) : null]
+    : [el("p", { className: "sum" }, el("strong", {}, roll(`${b} cash`, bank.cash, usd)), ` ${x.cashWord}`),
+      el("p", {}, bank.shares > 0n ? x.holds(fmt(bank.shares)) : loanOf(b) ? x.waitT : x.ready)];
+  return el("section", { className: `bank ${b} is-${status}` }, el("h3", {}, el("i", { className: b }, b), x[b], el("span", { className: "status" }, x.status[status])), ...body.filter(Boolean));
 }
 
 // ---- the panel ----
@@ -437,17 +488,21 @@ const say = (v, args) => {
   const words = args.map((a) => (typeof a === "string" && a[0] === "@" ? t()[a[1]] : a));
   return typeof v === "function" ? v(...words) : v;
 };
-/** One result. Reasons are kept as keys, so they follow the language switch. */
 function entry(e, tag) {
-  const x = t();
-  if (e.ev)
-    return el(tag, { className: "yes" }, el("strong", {}, say(x.ev[e.ev], e.args)), e.hash ? link(`${EXPLORER}/tx/${e.hash}`, x.viewTx) : null);
-  const words = [say(x.why[e.why[0]], [e.why[1]]), e.hash ? x.onRecord : e.refused ? x.notSent : ""].filter(Boolean).join(s.lang === "zh" ? "" : " ");
-  return el(tag, { className: "no" }, el("strong", {}, say(x.no[e.no], e.args)), el("span", {}, words), e.hash ? link(`${EXPLORER}/tx/${e.hash}`, x.viewTx) : null);
+  const x = t(), good = !!e.ev;
+  const why = good ? "" : [say(x.why[e.why[0]], [e.why[1]]), e.hash ? x.onRecord : e.refused ? x.notSent : ""].filter(Boolean).join(" ");
+  const clockTime = e.at && tag === "li" ? el("time", {}, new Date(e.at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })) : null;
+  return el(tag, { className: good ? "yes" : "no" }, icon(good ? "ok" : "no"),
+    el("div", {}, el("strong", {}, say(good ? x.ev[e.ev] : x.no[e.no], e.args)), why ? el("span", {}, why) : null, e.hash ? txLink(e.hash) : null), clockTime);
 }
 
-const button = (name, text, onclick, second) =>
-  el("button", { type: "button", id: `do-${name.replace(" ", "-")}`, className: second ? "btn second" : "btn", disabled: !!s.busy, onclick }, s.busy === name ? t().busy : text);
+const working = () => [el("i", { className: "spin", "aria-hidden": "true" }), el("span", { className: "stage-word" }, t().busy.check)];
+const button = (name, text, onclick, second) => {
+  const mine = s.busy === name;
+  return el("button", { type: "button", id: `do-${name.replace(" ", "-")}`, className: `btn${second ? " second" : ""}${mine ? " busy" : ""}`, disabled: !!s.busy, onclick }, ...(mine ? working() : [text]));
+};
+// The button that was pressed says which part of the transaction is running.
+progress.at = (stage) => document.querySelectorAll(".stage-word").forEach((n) => (n.textContent = t().busy[stage]));
 const plain = (text, onclick) => el("button", { type: "button", className: "plain", disabled: !!s.busy, onclick }, text);
 function field(id, label, box, name, changed) {
   const tidy = (e) => {
@@ -468,7 +523,7 @@ function amount(id) {
 }
 const block = (title, ...k) => el("div", { className: "block" }, title ? el("h2", {}, title) : null, ...k);
 const p = (text, cls = "") => el("p", { className: cls }, text);
-const go = (tab) => { s.tab = tab; s.latest = null; save(); render(); $(`tab-${tab}`).focus(); };
+const go = (tab, focus) => { s.tab = tab; s.latest = null; save(); render(); if (focus) $(`tab-${tab}`).focus(); };
 
 /** The one thing worth doing next, and who does it. */
 function next() {
@@ -480,16 +535,36 @@ function next() {
   if (called) return ["answer", "borrower"];
   if (weak) return ["call", weak];
   if (open.some((b) => !activeOf(b) && !overdue(b))) return ["accept", "borrower"];
-  if (!open.length) return s.log.some((e) => e.ev === "accept") ? null : ["offer", "A"];
+  if (!open.length) return s.log.some((e) => e.ev === "accept") ? ["free", null] : ["offer", "A"];
   if (!s.log.some((e) => e.no === "send")) return ["try", "borrower"];
   if (open.length < 2 && !loanOf("B") && !s.log.some((e) => e.args?.includes("@B")) && free() >= LOT) return ["second", "B"];
   if (!s.log.some((e) => e.ev === "price")) return ["fall", "issuer"];
   return ["settle", "borrower"];
 }
 
+/** The story of the demo in six steps, and the one to take now. */
+function drawGuide(todo) {
+  const x = t(), did = (ev, who) => s.log.some((e) => e.ev === ev && (!who || e.args.includes(who)));
+  const done = [did("offer"), did("accept"), s.log.some((e) => e.no === "send"), did("accept", "@B"), did("price"), did("repay") || did("claim")];
+  const pendingB = loanOf("B") && !activeOf("B");
+  const now = { offer: 0, accept: pendingB ? 3 : 1, try: 2, second: 3, fall: 4, call: 4, answer: 4, early: 5, settle: 5, claim: 5 }[todo?.[0]] ?? -1;
+  const box = $("guide");
+  if (!box.firstChild) box.append(el("ol", {}, ...x.guide.map((name) => el("li", {}, el("i"), el("span", {}, name)))), el("div", { className: "tip", "aria-live": "polite" }));
+  [...box.querySelectorAll("li")].forEach((n, i) => {
+    n.className = i === now ? "now" : done[i] ? "done" : "";
+    if (i === now) n.setAttribute("aria-current", "step"); else n.removeAttribute("aria-current");
+    n.firstChild.replaceChildren(...(done[i] && i !== now ? [icon("ok")] : [String(i + 1)]));
+  });
+  const words = todo ? x.next[todo[0]] : "", tip = box.querySelector(".tip"), who = todo?.[1];
+  const key = `${words}${s.tab}`;
+  if (tip.dataset.key === key) return void tip.querySelectorAll("button").forEach((b) => (b.disabled = !!s.busy));
+  tip.dataset.key = key;
+  tip.replaceChildren(p(words), ...(who && who !== s.tab ? [el("button", { type: "button", className: "btn small gold", id: "do-next", disabled: !!s.busy, onclick: () => go(who) }, x.next.go(x.roles[who]), icon("go"))] : []));
+}
+
 function callBlock(b) {
   const x = t(), title = x.callT(x[b]);
-  const count = el("p", {}, el("span", { className: "count", "data-bank": b }, dueText(b)));
+  const count = el("p", { className: "alert" }, el("span", { className: "count", "data-bank": b }, dueText(b)));
   if (!ratio(b)) return block(title, count);
   if (ratio(b) <= START) return block(title, p(x.recovered), button(`end ${b}`, x.endCall, () => endCall(b)));
   const need = answer(b);
@@ -504,18 +579,19 @@ function borrowerPanel() {
     const loan = loanOf(b);
     if (!loan) continue;
     if (callLeft(b) !== null) out.push(callBlock(b));
-    if (activeOf(b)) out.push(block(null, button(`repay ${b}`, x.repay(usd(activeOf(b).debt), x[b]), () => repay(b), true),
-      spare(b) ? button(`back ${b}`, x.back(fmt(spare(b)), x[b]), () => takeBack(b, spare(b)), true) : null));
-    else if (!overdue(b))
-      out.push(block(x.offerT(x[b]), p(x.offerP(usd(loan.terms.principal), usd(loan.terms.repay_amount))), button(`accept ${b}`, x.accept(fmt(loan.terms.collateral_amount)), () => accept(b))));
+    else if (!activeOf(b) && !overdue(b))
+      out.push(block(x.offerT(x[b]), el("p", { className: "big" }, usd(loan.terms.principal), " ", el("span", {}, x.repayWord(usd(loan.terms.repay_amount)))), button(`accept ${b}`, x.accept(fmt(loan.terms.collateral_amount)), () => accept(b))));
   }
-  if (!out.length) out.push(block(null, p(x.noOffer)));
+  if (!BANKS.some(loanOf)) out.push(block(null, p(x.noOffer, "soft")));
   if (s.snap.shares > 0n) {
     // With a pledge in place, suggest one lot more than is free: that is the point of the demo.
     if (!s.form.send) s.form.send = fmt(s.snap.pledged > 0n ? min(free() + LOT, s.snap.shares) : 5n * LOT);
     out.push(block(x.sendT, el("div", { className: "row" }, field("send", x.sendN, s.form, "send"),
       button("send", x.sendB, () => { const n = amount("send"); if (n) sendShares(n); }, BANKS.some((b) => loanOf(b) && !activeOf(b)))), p(x.sendFree(fmt(free())), "fine")));
   }
+  const loans = BANKS.filter(activeOf);
+  if (loans.length) out.push(block(null, ...loans.flatMap((b) => [button(`repay ${b}`, x.repay(usd(activeOf(b).debt), x[b]), () => repay(b), true),
+    spare(b) ? button(`back ${b}`, x.back(fmt(spare(b)), x[b]), () => takeBack(b, spare(b)), true) : null])));
   return out;
 }
 
@@ -523,7 +599,7 @@ function bankPanel(b) {
   const x = t(), loan = loanOf(b), f = s.form[b];
   if (!loan) {
     const room = free();
-    if (room < UNIT) return [block(x.lendT, p(x.noFree))];
+    if (room < UNIT) return [block(x.lendT, p(x.noFree, "soft"))];
     if (!f.pledge) {
       const want = min((b === "A" ? 60n : 25n) * LOT, room);
       f.pledge = fmt(want - (want % UNIT));
@@ -531,27 +607,23 @@ function bankPanel(b) {
       const safe = ltv(cash, want) <= START ? cash : (cash * 8n) / 10n;
       f.cash = fmt(max(safe, UNIT));
     }
-    const bar = meter(0, START);
-    const note = p("", "fine");
+    const bar = meter(`offer ${b}`, START);
     const go_ = button(`offer ${b}`, "", () => { const c = amount(`cash-${b}`), a = c && amount(`pledge-${b}`); if (a && c) offer(b, a, c); });
     const update = () => {
-      const c = units(f.cash), r = ltv(c, units(f.pledge));
+      const c = units(f.cash);
       if (s.busy !== `offer ${b}`) go_.textContent = x.lendB(c ? usd(c) : "$–");
-      note.textContent = r ? x.ltv(pct(r), pct(START)) : "";
-      bar.firstChild.style.width = `${Math.min(100, (r ?? 0) * 100)}%`;
-      bar.classList.toggle("bad", (r ?? 0) > START);
+      bar.set(ltv(c, units(f.pledge)));
     };
     update();
-    const due = el("select", { id: `f-due-${b}`, onchange: (e) => (f.due = e.target.value) }, new Option(x.min, "120"), new Option(x.day, "86400"));
+    const due = el("select", { id: `f-due-${b}`, onchange: (e) => (f.due = e.target.value) }, new Option(x.day, "86400"), new Option(x.min, "120"));
     due.value = f.due;
-    if (s.busy === `offer ${b}`) go_.textContent = x.busy;
-    return [block(x.lendT, el("div", { className: "fields" }, field(`cash-${b}`, `${x.lend} ($)`, f, "cash", update), field(`pledge-${b}`, x.against, f, "pledge", update), el("label", { htmlFor: `f-due-${b}` }, x.due, due)), bar, note, go_)];
+    return [block(x.lendT, el("div", { className: "fields" }, field(`cash-${b}`, `${x.lend} ($)`, f, "cash", update), field(`pledge-${b}`, x.against, f, "pledge", update), el("label", { htmlFor: `f-due-${b}` }, x.due, due)), bar, go_)];
   }
-  if (!activeOf(b)) return [block(overdue(b) ? null : x.waitT, overdue(b) ? p(x.expired) : null, button(`cancel ${b}`, x.cancel, () => cancel(b), true))];
+  if (!activeOf(b)) return [block(overdue(b) ? null : x.waitT, overdue(b) ? p(x.expired, "soft") : null, button(`cancel ${b}`, x.cancel, () => cancel(b), true))];
   const need = sharesFor(activeOf(b).debt), held = heldFor(b);
   const got = need && min(need, held);
   const ready = overdue(b) || unanswered(b), weak = callLeft(b) === null && !overdue(b) && ratio(b) > CALL;
-  return [weak ? block(x.weakT, p(x.weakP(pct(ratio(b)), pct(CALL))), button(`call ${b}`, x.call, () => callMargin(b))) : null,
+  return [weak ? block(x.weakT, p(x.weakP(pct(ratio(b)), pct(CALL)), "soft"), button(`call ${b}`, x.call, () => callMargin(b))) : null,
     block(overdue(b) ? x.overdueT : callLeft(b) !== null ? x.calledT : x.claimT, el("p", { className: "big" }, usd(activeOf(b).debt), " ", el("span", { className: "count", "data-bank": b }, dueText(b))),
     button(`claim ${b}`, x.claim, () => claim(b), !ready), got ? p(x.claimP(fmt(got), fmt(held - got)), "fine") : null)];
 }
@@ -565,29 +637,45 @@ function issuerPanel() {
     s.snap.frozen > 0n ? plain(x.unfreeze, () => freeze(0n)) : null)];
 }
 
+const ORDER = ["borrower", "A", "B", "issuer"];
+let lastView = "";
 function drawPanel() {
   const x = t(), panel = $("panel");
-  $("start").disabled = !!s.busy;
-  $("start").textContent = s.busy === "start" ? x.starting : x.start;
+  document.querySelectorAll("[data-start]").forEach((n) => (n.disabled = !!s.busy));
   const failed = !keys && s.latest?.no;
-  $("startNote").textContent = failed ? say(x.why[s.latest.why[0]], [s.latest.why[1]]) : x.startNote;
+  $("startNote").textContent = failed ? `${say(x.no.start, [])}. ${say(x.why[s.latest.why[0]], [s.latest.why[1]])}` : x.startNote;
+  $("startNote").classList.toggle("failed", !!failed);
   if (!keys) return;
+  $("over").disabled = !!s.busy && s.busy !== "load";
+  $("guide").hidden = !s.snap;
   if (!s.snap) {
-    panel.replaceChildren(block(null, el("button", { type: "button", className: "btn", disabled: !!s.busy, onclick: load }, s.busy ? x.loading : x.retry), plain(x.over, startOver)));
+    panel.replaceChildren(block(null, el("button", { type: "button", className: "btn", disabled: !!s.busy, onclick: load }, ...(s.busy ? [el("i", { className: "spin" }), x.loading] : [x.retry]))));
     return;
   }
-  const focused = document.activeElement?.id;
-  const order = ["borrower", "A", "B", "issuer"];
   const todo = next();
-  const tabs = el("div", { className: "tabs", role: "tablist" }, ...order.map((r, i) =>
-    el("button", { type: "button", id: `tab-${r}`, role: "tab", className: todo?.[1] === r && s.tab !== r ? "todo" : "", "aria-selected": String(s.tab === r), "aria-controls": "role", tabIndex: s.tab === r ? 0 : -1, onclick: () => go(r),
-      onkeydown: (e) => { const d = { ArrowRight: 1, ArrowLeft: 3 }[e.key]; if (d) go(order[(i + d) % 4]); } }, x.roles[r])));
+  drawGuide(todo);
+  const focused = document.activeElement?.id;
+  if (!panel.querySelector(".tabs"))
+    panel.replaceChildren(el("div", { className: "tabs", role: "tablist", "aria-label": "Act as" }, el("i", { className: "thumb" }), ...ORDER.map((r, i) =>
+      el("button", { type: "button", id: `tab-${r}`, role: "tab", "aria-controls": "role", onclick: () => go(r),
+        onkeydown: (e) => { const d = { ArrowRight: 1, ArrowLeft: 3 }[e.key]; if (d) go(ORDER[(i + d) % 4], true); } }, x.roles[r]))),
+    el("div", { id: "role", role: "tabpanel" }));
+  panel.querySelector(".tabs").style.setProperty("--n", ORDER.indexOf(s.tab));
+  for (const r of ORDER) {
+    const tab = $(`tab-${r}`);
+    tab.className = todo?.[1] === r && s.tab !== r ? "todo" : "";
+    tab.setAttribute("aria-selected", String(s.tab === r));
+    tab.tabIndex = s.tab === r ? 0 : -1;
+  }
+  const role = $("role"), view = `${s.tab} ${s.latest?.at ?? ""}`;
   const body = s.tab === "borrower" ? borrowerPanel() : s.tab === "issuer" ? issuerPanel() : bankPanel(s.tab);
-  const tip = todo && el("p", { className: "next" }, x.next[todo[0]], " ", s.tab !== todo[1] ? plain(x.next.go(x.roles[todo[1]]), () => go(todo[1])) : null);
-  panel.replaceChildren(tabs, el("div", { id: "role", role: "tabpanel", "aria-labelledby": `tab-${s.tab}` },
-    s.latest ? el("div", { className: "latest" }, entry(s.latest, "div")) : null, tip, ...body.filter(Boolean)), el("div", { className: "end" }, plain(x.over, startOver)));
-  if (focused) $(focused)?.focus();
-  $("log").replaceChildren(...(s.log.length ? s.log.map((e) => entry(e, "li")) : [el("li", {}, x.logEmpty)]));
+  role.setAttribute("aria-labelledby", `tab-${s.tab}`);
+  role.replaceChildren(...[s.latest ? el("div", { className: "latest" }, entry(s.latest, "div")) : null, ...body].filter(Boolean));
+  // Only a new view slides in. A redraw of the same one stays still.
+  role.classList.toggle("in", view !== lastView);
+  lastView = view;
+  if (focused && focused !== document.activeElement?.id) $(focused)?.focus({ preventScroll: true });
+  $("log").replaceChildren(...(s.log.length ? s.log.map((e) => entry(e, "li")) : [el("li", { className: "empty" }, x.logEmpty)]));
 }
 
 let wasDue = "";
@@ -616,52 +704,71 @@ async function look(address, quiet) {
     if (mine === lookups) drawLook({ say: "lookFail" });
   }
 }
-function drawLook(r = s.look) {
-  s.look = r;
+function drawLook(r) {
   const x = t(), y = x.looks, out = $("lookOut");
-  if (!r) return out.replaceChildren();
-  if (r.say) return out.replaceChildren(p(x[r.say]));
+  out.classList.toggle("wait", r.say === "looking");
+  if (r.say) return out.replaceChildren(p(x[r.say], "soft"));
   const { w, on } = r;
   const name = (a) => BANKS.find((b) => keys?.[b].publicKey() === a);
   const left = max(w.shares - w.frozen - w.pledged, 0n);
   const kind = (l, i) => name(l.secured_party) ?? BANKS[i % 2];
   const part = (cls, n) => el("i", { className: cls, style: `flex-grow:${Number(n) / 1e7}` });
   out.replaceChildren(
-    el("p", { className: "who" }, link(`${EXPLORER}/contract/${C.REG}`, short(r.address))),
+    el("p", { className: "who" }, el("a", { className: "tx", href: `${EXPLORER}/account/${r.address}`, target: "_blank", rel: "noopener" }, short(r.address), icon("out"))),
     w.shares === 0n && !w.liens.length ? p(y.empty) : el("div", {},
       el("div", { className: "figures" }, el("div", {}, y.total, el("strong", {}, fmt(w.shares))), el("div", {}, y.free, el("strong", {}, fmt(left)))),
-      el("div", { className: "bar", "aria-hidden": "true" }, ...w.liens.map((l, i) => part(kind(l, i), l.amount)), part("ice", w.frozen), part("free", left)),
+      el("div", { className: "bar", "aria-hidden": "true" }, ...w.liens.map((l, i) => part(kind(l, i), l.amount)), ...(w.frozen ? [part("ice", w.frozen)] : []), ...(left ? [part("free", left)] : [])),
       w.liens.length ? el("ul", { className: "liens" }, ...w.liens.map((l, i) => el("li", {}, el("i", { className: kind(l, i) }), el("span", {}, name(l.secured_party) ? x[name(l.secured_party)] : short(l.secured_party)), el("strong", {}, fmt(l.amount)), el("small", {}, y.until(time(l.enforceable_after)))))) : p(y.none)),
-    el("ul", { className: "checks" }, el("li", { className: on ? "ok" : "bad" }, on ? y.on : y.off), el("li", { className: "warn" }, y.force)));
+    el("ul", { className: "checks" }, el("li", { className: on ? "ok" : "bad" }, icon(on ? "ok" : "no"), on ? y.on : y.off), el("li", { className: "warn" }, el("b", {}, "!"), y.force)));
 }
 $("look").addEventListener("submit", (e) => { e.preventDefault(); look($("lookAddr").value.trim()); });
 
-// ---- page ----
-function drawStatic() {
+// ---- the front page ----
+const SCENES = [["free", []], ["A", [["A", 60]]], ["B", [["A", 60], ["B", 25]]], ["no", [["A", 60], ["B", 25]]], ["back", [["B", 25]]]];
+let scene = 2, playing = !still.matches;
+function drawScene() {
+  const x = t().story, [key, pledges] = SCENES[scene], card = $("heroCert"), box = $("ticket");
+  drawCert(card, { shares: FULL, frozen: 0n, pledges: pledges.map(([b, n]) => [b, BigInt(n) * LOT]) }, t().example);
+  if (key === "no") shake(card);
+  const flip = el("button", { type: "button", className: "flip", "aria-label": playing ? x.pause : x.play, onclick: () => { playing = !playing; drawScene(); } }, icon(playing ? "pause" : "play"));
+  box.className = `ticket ${key}`;
+  box.replaceChildren(el("div", { className: "msg" }, icon(key === "no" ? "no" : "ok"), el("p", {}, el("strong", {}, x[key][0]), x[key][1])), flip);
+}
+function drawFront() {
   const x = t();
-  document.documentElement.lang = s.lang === "zh" ? "zh-Hant" : "en";
-  document.querySelectorAll("[data-t]").forEach((n) => (n.textContent = x[n.dataset.t]));
-  $("lang").textContent = x.other;
-  $("steps").replaceChildren(...x.steps.map(([a, b], i) => el("div", {}, el("div", { className: `pic pic${i}`, "aria-hidden": "true" }, ...Array.from({ length: 10 }, () => el("i"))), el("h2", {}, a), el("p", {}, b))));
+  $("ways").replaceChildren(...x.ways.map(([a, b, kind]) => el("article", { className: `way ${kind}` },
+    el("div", { className: "pic", "aria-hidden": "true" }, ...Array.from({ length: 20 }, () => el("i"))), el("h3", {}, icon(kind === "ok" ? "ok" : "no"), a), p(b))));
   $("limits").replaceChildren(...x.limits.map((v) => el("li", {}, v)));
   $("contracts").replaceChildren(...Object.entries(x.names).map(([k, v]) => el("li", {}, link(`${EXPLORER}/contract/${C[k]}`, v))));
-  drawLook();
+  drawScene();
 }
+setInterval(() => {
+  if (keys || !playing || document.hidden || s.busy) return;
+  scene = (scene + 1) % SCENES.length;
+  drawScene();
+}, 3200);
+
+/** The wait before the demo opens, step by step. */
+function opening(at) {
+  const box = $("opening"), x = t();
+  box.hidden = at < 0;
+  document.body.classList.toggle("locked", at >= 0);
+  if (at >= 0) $("stages").replaceChildren(...x.stages.map((v, i) => el("li", { className: i < at ? "done" : i === at ? "now" : "" }, i < at ? icon("ok") : el("i", { className: i === at ? "spin" : "" }), v)));
+}
+/** Fades from one whole page to another where the browser can. */
+const swap = (draw) => (document.startViewTransition && !still.matches && !document.hidden ? document.startViewTransition(draw) : draw());
+
 function render() {
   drawWallet();
   drawPanel();
 }
 
-$("start").addEventListener("click", start);
-$("lang").addEventListener("click", () => {
-  s.lang = s.lang === "zh" ? "en" : "zh";
-  localStorage.setItem("lienhold-lang", s.lang);
-  drawStatic();
-  render();
-});
+document.querySelectorAll("[data-start]").forEach((n) => n.addEventListener("click", start));
+$("over").addEventListener("click", startOver);
+$("play").addEventListener("click", () => { $("play").hidden = true; $("movie").controls = true; $("movie").play(); });
 setInterval(tick, 1000);
-drawStatic();
+drawFront();
 $("lookAddr").value = keys ? keys.borrower.publicKey() : C.OTHER;
-look($("lookAddr").value);
+look($("lookAddr").value).then(warm);
 if (keys) load();
 else render();

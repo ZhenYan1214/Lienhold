@@ -10,8 +10,6 @@ jobs:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal
       - run: cargo +stable test --workspace --locked
-      - name: Both languages have the same texts
-        run: node scripts/check-text.mjs
       - name: Web files parse
         run: for f in web/app.js web/chain.js web/text.js web/proof.js; do cp "$f" /tmp/x.mjs && node --check /tmp/x.mjs; done
 

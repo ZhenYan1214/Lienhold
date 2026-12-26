@@ -8,10 +8,9 @@
 - Figures: [RedStone Research](https://www.redstone.finance/research/next-phase-rwa-stellar-2026/), data of 16 October 2026. The company and
   the two banks are an example.
 - The demo screens and the failed transfer are real:
-  [the transaction on Stellar testnet](https://stellar.expert/explorer/testnet/tx/26505b738448e26d0b9e75fca268a97ff007a4dc84249e56fa32ff937c6ea33f).
-  The page logo in those screens was swapped for the new one afterwards.
+  [the transaction on Stellar testnet](https://stellar.expert/explorer/testnet/tx/4fa2e5e616401711138bdf58ed106a9305d1ea8e24677665786e0f806c091614).
 
-Photos, all from Wikimedia Commons and recoloured:
+Photos, all from Wikimedia Commons and recoloured. The demo page uses the second and the fifth:
 
 | Photo | By | Licence |
 |---|---|---|

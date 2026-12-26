@@ -5,23 +5,36 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lienhold: proof on testnet</title>
 <meta name="description" content="Every claim Lienhold makes, checked live against Stellar testnet.">
+<meta name="theme-color" content="#052844">
+<meta property="og:title" content="Lienhold">
+<meta property="og:description" content="Borrow against fund shares that never leave your wallet.">
+<meta property="og:image" content="https://raw.githubusercontent.com/ZhenYan1214/Lienhold/main/docs/assets/banner.png">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='227 227 800 800'%3E%3Crect x='227' y='227' width='800' height='800' rx='150' fill='%230d2b45'/%3E%3Cpath d='M437 322H520V700A57 57 0 0 0 577 757H930V833A100 100 0 0 1 830 933H492A168 168 0 0 1 324 765V435A113 113 0 0 1 437 322Z' fill='%23fff'/%3E%3Cpath d='M552 322H853A77 77 0 0 1 930 399V694.5L741 610 552 694.5Z' fill='%23f0b429'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<svg hidden aria-hidden="true">
+  <symbol id="logo" viewBox="324 322 606 611"><path class="L" d="M437 322H520V700A57 57 0 0 0 577 757H930V833A100 100 0 0 1 830 933H492A168 168 0 0 1 324 765V435A113 113 0 0 1 437 322Z"/><path class="T" d="M552 322H853A77 77 0 0 1 930 399V694.5L741 610 552 694.5Z"/></symbol>
+</svg>
+<a class="skip" href="#main">Skip to content</a>
 <header class="top"><div class="wrap">
-  <a class="brand" href="./"><svg viewBox="324 322 606 611" aria-hidden="true"><path d="M437 322H520V700A57 57 0 0 0 577 757H930V833A100 100 0 0 1 830 933H492A168 168 0 0 1 324 765V435A113 113 0 0 1 437 322Z"/><path class="tag" d="M552 322H853A77 77 0 0 1 930 399V694.5L741 610 552 694.5Z"/></svg>Lienhold</a>
-  <span class="net" id="net"></span>
-  <a class="plain" href="./" id="back"></a>
-  <button class="plain" id="lang" type="button"></button>
+  <a class="brand" href="./"><svg aria-hidden="true"><use href="#logo"/></svg>Lienhold</a>
+  <span class="net"><i></i>Testnet</span>
+  <nav><a href="https://github.com/ZhenYan1214/Lienhold" target="_blank" rel="noopener">GitHub</a></nav>
+  <a class="btn small" href="./">Back to the demo</a>
 </div></header>
-<main class="wrap proof">
-  <h1 id="h1"></h1>
-  <p id="lead"></p>
-  <div id="groups" aria-live="polite"></div>
+<main class="wrap proof" id="main">
+  <div class="phead">
+    <div><h1>Checked live, right now</h1><p>Each result was read from testnet when you opened this page.</p></div>
+    <div class="score" id="score" aria-live="polite"></div>
+  </div>
+  <div id="groups"></div>
 </main>
+<footer class="foot"><div class="wrap">
+  <div class="about"><a class="brand" href="./"><svg aria-hidden="true"><use href="#logo"/></svg>Lienhold</a><p>Testnet prototype, not audited. The fund, its price and the dollars are test assets.</p></div>
+</div></footer>
 <noscript>This page needs JavaScript.</noscript>
 <script src="vendor/stellar-sdk.min.js"></script>
 <script src="config.js"></script>
