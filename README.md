@@ -114,7 +114,7 @@ holder signs a pledge ──► pledge-registry ◄── token asks before ever
 | Anyone can see which lender it is for | Vault's own books | Account's own rules | No | Yes |
 | Several lenders on one wallet | Vault's own rules | Usually one | One mixed number | Yes, oldest is paid first |
 | Lender can collect without the issuer | Yes | Yes | No | Yes, unless the holder [revokes](#limits). The shares then stay locked |
-| Issuer must approve | Every vault | Every account | Every freeze | The module, once |
+| Issuer must approve | Every vault | Every account | Every freeze | The module, once. The lender must be an approved holder |
 
 ### What is new here
 
