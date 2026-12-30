@@ -5,7 +5,7 @@ export const T = {
   fund: "Treasury Fund (demo)", example: "Example wallet", you: "Borrower", sharesWord: "shares", perShare: "per share",
   free: "Free", frozen: "Frozen by issuer", A: "Bank A", B: "Bank B", sent: "Sent or paid out",
   // The two dead ends today, and the way out: title, one line, squares (pledged, frozen, moved), good or bad.
-  ways: [["Move the shares", "The owner changes, and the issuer must approve every vault.", "moved"], ["Freeze the shares", "One number for the whole wallet. It cannot say which bank it is for.", "ice"], ["Pledge with Lienhold", "The shares stay put. Each pledge names its lender.", "ok"]],
+  ways: [["Move the shares", "The owner changes, and the issuer must approve every vault.", "moved"], ["Freeze the shares", "One number for the whole wallet. It cannot say which bank it is for.", "ice"], ["Pledge with Lienhold", "The shares stay put, and payouts still reach you. Each pledge names its lender.", "ok"]],
   // The loop on the front page.
   story: { free: ["1,000,000 shares, all free", "No loan yet"], A: ["Pledged 600,000 to Bank A", "$500,000 received"], B: ["Pledged 250,000 to Bank B", "$200,000 received"], no: ["Sending 200,000 was refused", "Only 150,000 are free"], back: ["Bank A is repaid", "600,000 unlocked"], pause: "Pause", play: "Play" },
   lookBad: "Enter a Stellar address that starts with G or C.", lookFail: "Testnet did not answer. Try again.", looking: "Reading from testnet…",
