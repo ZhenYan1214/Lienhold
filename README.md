@@ -7,7 +7,7 @@ OpenZeppelin's RWA token (SEP-57) as a compliance module. It records **which len
 pledge is for and **how much** is pledged. The pledged part cannot move. The rest can.
 
 **[Try the live demo](https://zhenyan1214.github.io/Lienhold/)** (no wallet, about two minutes) ·
-**[Watch it](https://zhenyan1214.github.io/Lienhold/demo.mp4)** (2 minutes, narrated, [credits](docs/video-credits.md)) ·
+**[Watch it](https://youtu.be/XL4pqCsicW8)** (2 minutes, narrated, [credits](docs/video-credits.md)) ·
 **[See the proof](https://zhenyan1214.github.io/Lienhold/proof.html)** (read from testnet as you open it)
 
 ![One wallet, 1,000,000 shares: 600,000 pledged to Bank A, 250,000 to Bank B, 150,000 free. The fund price fell to $0.91, so Bank A can make a margin call](docs/demo.jpg)
@@ -106,7 +106,9 @@ holder signs a pledge ──► pledge-registry ◄── token asks before ever
 4. **If the shares lose value**, the lender can make a margin call. The borrower adds
    shares or pays part of the debt. Only if the agreed time runs out can the lender
    collect before the due date.
-5. **Anyone can check a wallet** with `liens_of`, `pledged` and `coverage`, the way a
+5. **If the loan is not paid**, there is no auction to wait for. The lender is already an
+   approved holder, so it takes the shares it is owed and redeems them with the fund.
+6. **Anyone can check a wallet** with `liens_of`, `pledged` and `coverage`, the way a
    bank runs a lien search.
 
 | | Move to a vault | Move to a special account | Issuer freeze | Lienhold |
@@ -115,6 +117,7 @@ holder signs a pledge ──► pledge-registry ◄── token asks before ever
 | Anyone can see which lender it is for | Vault's own books | Account's own rules | No | Yes |
 | Several lenders on one wallet | Vault's own rules | Usually one | One mixed number | Yes, oldest is paid first |
 | Lender can collect without the issuer | Yes | Yes | No | Yes, unless the holder [revokes](#limits). The shares then stay locked |
+| Payouts to holders reach the owner | Only if the vault passes them on | Yes | Yes | Yes |
 | Issuer must approve | Every vault | Every account | Every freeze | The module, once. The lender must be an approved holder |
 
 ### What is new here
@@ -227,6 +230,7 @@ You need Rust and the Stellar CLI. The scripts make throwaway testnet keys.
 ./scripts/limits.sh    # what the heaviest calls cost, next to the network's limits
 ./scripts/sample.sh    # leaves two open pledges for the page's wallet check
 python3 scripts/proof.py  # refreshes the proof page from the run logs
+node scripts/keep-alive.mjs  # testnet drops unused contracts after 7 days; this adds 120
 ```
 
 To repeat the wizard proof, generate a project with `@openzeppelin/rwa-wizard-cli`, run
