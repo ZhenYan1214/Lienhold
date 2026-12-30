@@ -220,7 +220,8 @@ an **agent** (who may release or enforce: the bank itself, or a contract such as
 
 ## Next
 
-- Offer the module to OpenZeppelin's library, next to its other compliance modules.
+- Agree with OpenZeppelin whether the module fits their library. I [proposed it on
+  30 December](https://github.com/OpenZeppelin/stellar-contracts/issues/1084); that is a question, not an endorsement.
 - Ask one issuer and one lender to review the rules before anything else is built.
 - An audit.
 
