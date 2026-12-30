@@ -609,6 +609,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "desk"
+version = "0.1.0"
+dependencies = [
+ "demo-compliance",
+ "demo-identity",
+ "demo-token",
+ "enforcer",
+ "interfaces",
+ "pledge-registry",
+ "soroban-sdk",
+ "stellar-tokens",
+]
+
+[[package]]
 name = "digest"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"

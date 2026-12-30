@@ -8,10 +8,12 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - run: rustup toolchain install stable --profile minimal
+      - run: rustup toolchain install stable --profile minimal --component clippy
+      # One style remark is left alone: fixing it would change the bytes that run on testnet.
+      - run: cargo +stable clippy --workspace --all-targets --locked -- -D warnings -A clippy::needless_borrows_for_generic_args
       - run: cargo +stable test --workspace --locked
       - name: Web files parse
-        run: for f in web/app.js web/chain.js web/text.js web/proof.js; do cp "$f" /tmp/x.mjs && node --check /tmp/x.mjs; done
+        run: for f in web/app.js web/chain.js web/text.js web/proof.js scripts/keep-alive.mjs scripts/second-app.mjs; do cp "$f" /tmp/x.mjs && node --check /tmp/x.mjs; done
 
   # The contracts on testnet run exactly this source: scripts/verify.py compares the chain
   # with deployments/wasm.sha256, and this job compares that file with a fresh build.

@@ -75,7 +75,7 @@ env = dict(l.split("=", 1) for l in text("testnet.env").splitlines())
 installs = {"RWA Wizard token": text("wizard-run.txt"), "mainnet code": text("mainnet-code-run.txt")}
 field = lambda run, label: re.search(rf"^{label}\s+(C[A-Z2-7]{{55}})", run, re.M)[1]
 runs = {"REG": "pledge_registry", "ENF": "enforcer", "LOAN": "loan", "TOKEN": "demo_token", "COMP": "demo_compliance",
-        "IDENT": "demo_identity", "NAV": "demo_oracle", "CASH": "demo_cash", "PLAY": "demo_playground"}
+        "IDENT": "demo_identity", "NAV": "demo_oracle", "CASH": "demo_cash", "PLAY": "demo_playground", "DESK": "desk"}
 contracts = [(env[k], wasm, "") for k, wasm in runs.items()]
 for name, run in installs.items():
     contracts += [(field(run, "Registry"), "pledge_registry", f" ({name})"), (field(run, "Enforcer"), "enforcer", f" ({name})")]
@@ -83,7 +83,7 @@ real = installs["mainnet code"]
 copies = [(field(real, f"Mainnet {part.lower()}"), field(real, part)) for part in ("Token", "Compliance")]
 
 log = [(m[2], m[1], "failed on the ledger" not in m[1])
-       for m in re.finditer(r"^PASS  (.+?)  tx=([0-9a-f]{64})", text("testnet-run.txt"), re.M)]
+       for m in re.finditer(r"^PASS  (.+?)  tx=([0-9a-f]{64})", text("testnet-run.txt") + text("second-app-run.txt"), re.M)]
 log += [(h, f"{name} run", True) for name, run in installs.items() for h in dict.fromkeys(re.findall(r"/tx/([0-9a-f]{64})", run))]
 
 with ThreadPoolExecutor(4) as pool:

@@ -13,6 +13,7 @@ pledge is for and **how much** is pledged. The pledged part cannot move. The res
 ![One wallet, 1,000,000 shares: 600,000 pledged to Bank A, 250,000 to Bank B, 150,000 free. The fund price fell to $0.91, so Bank A can make a margin call](docs/demo.jpg)
 
 Testnet prototype, not audited. The fund, its price and the dollars are test assets.
+Built from scratch for Stellar Hacks: Full Orbit (first commit 25 December 2026).
 
 ## How to run
 
@@ -41,14 +42,15 @@ python3 scripts/verify.py   # is the code on testnet this code? needs only Pytho
    a token made by OpenZeppelin's [RWA Wizard](https://github.com/OpenZeppelin/rwa-wizard),
    with its code unchanged. [`testnet-run.txt`](deployments/testnet-run.txt) is the full
    loan story. [`mainnet-code-run.txt`](deployments/mainnet-code-run.txt) runs a pledge on
-   the exact code of a token that is live on mainnet. All list transaction hashes.
+   the exact code of a token that is live on mainnet. [`second-app-run.txt`](deployments/second-app-run.txt)
+   has two lending apps share one wallet. All list transaction hashes.
 4. **Check the code and the logs:** `python3 scripts/verify.py`. No keys, nothing to
    install. It compares the code each testnet contract runs with this repository's build,
    and looks up every transaction in the logs. CI rebuilds that code on every push and
    fails if one byte differs. GitHub also [signed](https://github.com/ZhenYan1214/Lienhold/attestations)
    each contract file (SEP-55), so Stellar Lab shows where it was built, under *Build info*:
    see the links in [deployments/README.md](deployments/README.md).
-5. **Run the tests:** `cargo test` (63 tests; 8 of them play 25 random games each). They
+5. **Run the tests:** `cargo test` (68 tests; 8 of them play 25 random games each). They
    also pass, with no change to our code, on OpenZeppelin's next version (v0.9.0-rc.1).
 
 ## The problem
@@ -125,7 +127,9 @@ holder signs a pledge ──► pledge-registry ◄── token asks before ever
 OpenZeppelin's library has compliance modules for limits, countries and lock-up periods,
 but none that records a pledge. Other projects on Stellar lend against fund shares by
 moving them into a contract, or by freezing them without a record of the lender. Lienhold
-is the missing record. It is not another lending market: any lending app can use it.
+is the missing record. It is not another lending market: any lending app can use it, and two
+already share it [on testnet](deployments/second-app-run.txt). One could not pledge what the
+other had left locked, and a claim in one did not touch the other.
 
 ### Who can use it today
 
@@ -156,10 +160,11 @@ I read every contract on Stellar mainnet on 26 December 2026.
 | `pledge-registry` | The module. Records pledges and rejects transfers and burns that would dip into them |
 | `enforcer` | Moves a pledge that is due to where its agent says. No admin |
 | `loan` | Example lender app: offer, accept, margin call, return of extra shares, repay, claim default. Never holds the shares. No admin |
+| `desk` | A second, much smaller app on the same registry, for a bank that pays by wire |
 | `demo-token`, `demo-compliance` | Adapted from OpenZeppelin stellar-contracts v0.8.0 |
 | `demo-cash`, `demo-oracle`, `demo-identity`, `demo-playground` | Stand-ins for dollars, the fund's price, identity checks and the issuer, so a visitor can play every role. Never use them in production |
 
-**[Build on it](contracts/interfaces/README.md):** a working lender desk in about 25 lines.
+**[Build on it](contracts/interfaces/README.md):** a working lender desk in about 35 lines.
 Any lending app can use the registry. A pledge names a **secured party** (the bank) and
 an **agent** (who may release or enforce: the bank itself, or a contract such as `loan`).
 
@@ -229,6 +234,7 @@ You need Rust and the Stellar CLI. The scripts make throwaway testnet keys.
 ./scripts/demo.sh      # borrow, repay, default, margin calls and a lost wallet
 ./scripts/limits.sh    # what the heaviest calls cost, next to the network's limits
 ./scripts/sample.sh    # leaves two open pledges for the page's wallet check
+node scripts/second-app.mjs  # two lending apps on one wallet
 python3 scripts/proof.py  # refreshes the proof page from the run logs
 node scripts/keep-alive.mjs  # testnet drops unused contracts after 7 days; this adds 120
 ```

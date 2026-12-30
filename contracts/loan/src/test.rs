@@ -45,7 +45,7 @@ struct T {
 
 fn setup() -> T {
     // No snapshot files: they are slow to write and nobody reads them.
-    let e = Env::new_with_config(EnvTestConfig { capture_snapshot_at_drop: false, ..Default::default() });
+    let e = Env::new_with_config(EnvTestConfig { capture_snapshot_at_drop: false });
     e.mock_all_auths();
     // The test tools' own notes on signatures count against the default budget.
     e.cost_estimate().budget().reset_unlimited();

@@ -1,0 +1,23 @@
+[package]
+name = "desk"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[dependencies]
+interfaces = { path = "../interfaces" }
+soroban-sdk = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+stellar-tokens = { workspace = true }
+pledge-registry = { path = "../pledge-registry" }
+enforcer = { path = "../enforcer" }
+demo-token = { path = "../demo-token" }
+demo-compliance = { path = "../demo-compliance" }
+demo-identity = { path = "../demo-identity" }

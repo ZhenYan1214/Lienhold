@@ -34,7 +34,7 @@ jobs:
       attestations: write
     strategy:
       matrix:
-        contract: [pledge_registry, enforcer, loan, demo_token, demo_compliance, demo_identity, demo_oracle, demo_cash, demo_playground]
+        contract: [pledge_registry, enforcer, loan, desk, demo_token, demo_compliance, demo_identity, demo_oracle, demo_cash, demo_playground]
     steps:
       - uses: actions/download-artifact@v8
         with:

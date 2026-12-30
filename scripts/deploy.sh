@@ -44,6 +44,8 @@ dep LOAN lender loan --registry "$REG" --enforcer "$ENF" \
   --feeds "[{\"token\":\"$TOKEN\",\"oracle\":\"$NAV\",\"asset\":{\"Stellar\":\"$TOKEN\"},\"max_age\":345600},$FEED]" &
 par
 LOAN=$(cat "$T/LOAN") PLAY=$(cat "$T/PLAY")
+dep DESK borrower desk --registry "$REG" --enforcer "$ENF"
+DESK=$(cat "$T/DESK")
 cat > deployments/testnet.env <<X
 IDENT=$IDENT
 COMP=$COMP
@@ -59,6 +61,7 @@ ISSUER=$I
 LENDER=$(addr lender)
 BORROWER=$(addr borrower)
 OTHER=$(addr other)
+DESK=$DESK
 X
 { echo "// Written by scripts/deploy.sh. Public testnet addresses only."
   echo "window.LIENHOLD = {"
@@ -73,6 +76,7 @@ LAB='https://lab.stellar.org/smart-contracts/contract-explorer?$=smartContracts$
 pledge-registry $REG
 enforcer $ENF
 loan $LOAN
+desk $DESK
 demo-token $TOKEN
 demo-compliance $COMP
 demo-identity $IDENT

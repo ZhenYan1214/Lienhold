@@ -1,0 +1,16 @@
+== Two apps, one wallet, one record
+Registry   CAQKNEQ2MMAGA2CZ76S6S67POLNOGTGOEWPIVFZTUX24GHBSNBNV5AAI
+Loan app   CBSI24LRT7HNUEJSQKXPGFWGPMK32PDO4RV6T7QA2RN2U2TTVZFRWPL3
+Desk app   CB3W2KOGUXNW32DG4QBYKZLSTYJNG7GUQLAS5HGHBLUA3XOJJVYRMZUH
+Holder     GDU42MMF6L5JKH562YMFSYDOLACEF2CIBQDDFBGGYHLUFQKX74P2RYYH
+PASS  loan app: holder pledges 600,000 shares to bank A and gets the cash  tx=e76b7c0b92a16476ca50b3cd13c7636e897b29d30bf815a0e8b9823743733bbc
+PASS  desk app: pledging one share more than the loan app left free is refused
+PASS  desk app: the same holder pledges 250,000 shares to bank B  tx=51749de313c77e22ada84307ccf81c1f842f1a7a025672e14d171b194b1fcccd
+PASS  the registry lists both pledges, each with its own app
+PASS  150,001 shares are more than both apps left free
+PASS  the transfer sent anyway, failed on the ledger  tx=20b9694864184944fec39c9f0dc117e92f7cdebc5509636c193df6cb3ae11842
+PASS  desk app: bank B was not paid and collects its 250,000 shares  tx=943f2822e24a791b0d9c8d1ef7b80e8bc9102d81e5dad4fa0ad8712678d1fc46
+PASS  bank A's pledge in the other app did not change
+PASS  desk app: a longer pledge of 100,000 shares, left open for the proof page  tx=91de3539049f98296ff9b4487477fcc9ba3fab991aa5a7b3448cdc19393d1508
+PASS  both apps hold a pledge on this wallet now
+ALL PASSED
