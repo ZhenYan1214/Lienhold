@@ -5,6 +5,7 @@ const EXPLORER = "https://stellar.expert/explorer";
 const T = {
   bad: "Not confirmed", fail: "Testnet did not answer", tx: "Transaction", contract: "Contract",
   live: ["The rule, tested on a real wallet", { on: "The demo token checks every transfer with Lienhold", two: "One wallet holds pledges for two different lenders", over: "Moving one share more than is free is refused", free: "Moving a free share is allowed" }],
+  apps: ["Two lending apps, one record", { on: "One wallet now holds a pledge from each app", first: "The loan app pledged 600,000 shares to Bank A", second: "The second app pledged 250,000 to Bank B", refused: "Sending more than both apps left free failed on the ledger", claim: "Bank B collected through its app, and Bank A's pledge did not change" }],
   wizard: ["On a token made by OpenZeppelin's RWA Wizard, code unchanged", { on: "The token checks every transfer with Lienhold", pledge: "A holder pledged shares and kept them in the wallet", free: "The free shares still moved", claim: "The lender collected after the due date, with no power given by the issuer" }],
   mainnet: ["On the code of a token that is live on mainnet", { same: "The copy on testnet runs the same code as the mainnet token", on: "The token checks every transfer with Lienhold", pledge: "A holder pledged shares and kept them in the wallet", free: "The free shares still moved", claim: "The lender collected after the due date" }],
   loan: ["A $500,000 loan against 600,000 shares", { accept: "The borrower pledged and got the cash in one transaction", refused: "Sending more than the free shares failed on the ledger", free: "Free shares moved while the loan was open", repay: "Repayment unlocked everything", claim: "On a second loan, the lender collected the debt plus 1% and the rest unlocked" }],
@@ -44,6 +45,10 @@ const groups = [
     { key: "two", link: ["contract", C.REG], run: async () => new Set((await sample).liens.map((l) => l.secured_party)).size >= 2 },
     { key: "over", link: ["contract", C.TOKEN], run: async () => (await tryMove(true)) === "pledged" },
     { key: "free", link: ["contract", C.TOKEN], run: async () => (await tryMove(false)) === "moved" },
+  ]],
+  ["apps", [
+    { key: "on", link: ["contract", C.DESK], run: async () => (await wallet(P.appsHolder)).liens.map((l) => l.agent).join() === [P.appsLoan, C.DESK].join() },
+    ...Object.entries(P.apps).map((x) => txRow(...x)),
   ]],
   ["wizard", installed(P.wizardToken, P.wizardRegistry, P.wizard)],
   ["mainnet", [

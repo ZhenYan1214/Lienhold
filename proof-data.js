@@ -1,5 +1,13 @@
 // Written by scripts/proof.py from the logs in deployments/.
 window.PROOF = {
+  "apps": {
+    "first": "e76b7c0b92a16476ca50b3cd13c7636e897b29d30bf815a0e8b9823743733bbc",
+    "second": "51749de313c77e22ada84307ccf81c1f842f1a7a025672e14d171b194b1fcccd",
+    "refused": "20b9694864184944fec39c9f0dc117e92f7cdebc5509636c193df6cb3ae11842",
+    "claim": "943f2822e24a791b0d9c8d1ef7b80e8bc9102d81e5dad4fa0ad8712678d1fc46"
+  },
+  "appsHolder": "GDU42MMF6L5JKH562YMFSYDOLACEF2CIBQDDFBGGYHLUFQKX74P2RYYH",
+  "appsLoan": "CBSI24LRT7HNUEJSQKXPGFWGPMK32PDO4RV6T7QA2RN2U2TTVZFRWPL3",
   "loan": {
     "accept": "76d91910dda70af4a670ca8fa3e3b6f19cab62c23234c01bf9974eb8ffb83dc2",
     "refused": "3d59f8df09aa4d918d7e4ee70dffc7c141c8eedc84df1f06025fa5a90b4af5aa",
